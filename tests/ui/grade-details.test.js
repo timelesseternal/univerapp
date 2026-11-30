@@ -96,6 +96,28 @@ test('fractional Platonus marks display at most two decimal places',()=>{
   assert.match(html,/>82,86</);assert.match(html,/>85</);assert.doesNotMatch(html,/857142/);
 });
 
+test('Platonus layout merges months over chronological dates and keeps full group and tutor headings',()=>{
+  const ui=setup(async()=>({groups:[]}));
+  const entries=[{date:'2026-11-24',mark:90},{date:'2026-09-15',mark:80},
+    {date:'2026-10-27',mark:null,status:'absent'},{date:'2026-09-01',mark:0},{date:'2026-09-29',mark:82.5}];
+  const html=ui.api.groupsHtml([{name:'NBD 3220-1-Lab',tutor:'Бақытқызы С.',marks:entries}]);
+  assert.match(html,/<h3>NBD 3220-1-Lab <span class="grade-points-tutor">\(Бақытқызы С\.\)<\/span>/);
+  assert.match(html,/<th scope="colgroup" colspan="3">Сентябрь<\/th>/);
+  assert.match(html,/<th scope="colgroup" colspan="1">Октябрь<\/th>/);
+  assert.match(html,/<th scope="colgroup" colspan="1">Ноябрь<\/th>/);
+  assert.ok(html.indexOf('datetime="2026-09-01"')<html.indexOf('datetime="2026-09-15"'));
+  assert.match(html,/aria-label="01\.09\.2026"[^>]*>1<\/time>/);
+  assert.match(html,/>0<\/span>/);assert.match(html,/>82,5<\/span>/);assert.match(html,/>н<\/span>/);
+  assert.equal(entries[0].date,'2026-11-24','rendering must not reorder the cached data');
+});
+
+test('month headers distinguish years and invalid calendar dates do not become table columns',()=>{
+  const ui=setup(async()=>({groups:[]}));
+  const html=ui.api.groupsHtml([{name:'WT-L',marks:[{date:'2026-01-01',mark:80},{date:'2027-01-01',mark:90}]}]);
+  assert.match(html,/>Январь 2026<\/th>/);assert.match(html,/>Январь 2027<\/th>/);
+  assert.throws(()=>ui.api.groupsHtml([{name:'WT-L',marks:[{date:'2026-02-30',mark:80}]}]),/invalid_point/);
+});
+
 test('every lesson group is visible immediately with all its marks on one row',async()=>{
   let calls=0;
   const marks=Array.from({length:9},(_,i)=>({date:`2026-10-${String(i+1).padStart(2,'0')}`,mark:80+i}));
@@ -131,7 +153,7 @@ test('current RK defaults from calendar dates; switching periods preserves bound
   ui.open();await flush();assert.match(ui.body.innerHTML,/data-grade-period="rk1" aria-pressed="true"/);
   ui.choose('all');
   assert.equal((ui.body.innerHTML.match(/<time /g)||[]).length,6);
-  assert.match(ui.body.innerHTML,/Вне периодов РК/);assert.match(ui.body.innerHTML,/>11</);assert.match(ui.body.innerHTML,/>33</);
+  assert.doesNotMatch(ui.body.innerHTML,/grade-period-section/);assert.match(ui.body.innerHTML,/>11</);assert.match(ui.body.innerHTML,/>33</);
   assert.equal(calls,1);assert.equal(calendarCalls,1);
 });
 
@@ -263,7 +285,7 @@ test('attendance renders in RK tables but is excluded from grade counters and tr
   assert.match(ui.body.innerHTML,/РК 2<span>2<\/span>/);
   const trend=ui.api.trendData(entries);assert.equal(trend.count,2);assert.equal(trend.mean,45);assert.equal(trend.points.length,2);
   ui.choose('all');assert.equal((ui.body.innerHTML.match(/grade-point-absence/g)||[]).length,3);
-  assert.match(ui.body.innerHTML,/Вне периодов РК/);
+  assert.doesNotMatch(ui.body.innerHTML,/grade-period-section/);
   ui.choose('trend');assert.match(ui.body.innerHTML,/>45<\/strong>/);
   assert.equal((ui.body.innerHTML.match(/class="grade-trend-dot"/g)||[]).length,2);
 });

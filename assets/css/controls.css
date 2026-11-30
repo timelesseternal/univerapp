@@ -318,17 +318,21 @@ svg.ui-icon {
 .grade-calendar-retry { margin:0 0 14px; min-height:40px; padding:8px 12px; border:1px solid var(--glass-border); border-radius:12px; background:var(--paper-2); color:var(--accent); font:inherit; font-size:12px; cursor:pointer; }
 .grade-points-group + .grade-points-group { margin-top:14px; padding-top:14px; border-top:1px solid var(--glass-border); }
 .grade-points-group h3 { font-size:13px; line-height:1.5; margin:0; overflow-wrap:anywhere; }
-.grade-points-tutor { margin:3px 0 10px; font-size:12px; line-height:1.5; color:var(--ink-soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.grade-points-scroll { max-width:100%; min-width:0; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; margin-top:10px; scrollbar-width:thin; scrollbar-color:var(--glass-border) transparent; }
-.grade-points-scroll:focus-visible { outline:2px solid var(--accent); outline-offset:3px; border-radius:8px; }
-.grade-points-table { table-layout:fixed; width:100%; min-width:calc(48px + var(--grade-column-count, 1) * 56px); border-collapse:collapse; font-variant-numeric:tabular-nums; }
-.grade-points-table th, .grade-points-table td { padding:7px 3px; text-align:center; border-bottom:1px solid var(--glass-border); }
-.grade-points-table th { color:var(--ink-soft); font-size:11px; font-weight:500; }
-.grade-points-table th:first-child { width:42px; padding-left:0; text-align:left; }
-.grade-points-table time { display:block; white-space:nowrap; font-size:12px; }
-.grade-points-table time small { display:block; font-size:10px; opacity:.65; margin-top:2px; }
-.grade-point-mark { display:inline-flex; box-sizing:border-box; justify-content:center; width:100%; max-width:54px; padding:7px 2px; border-radius:10px; color:var(--accent); background:var(--paper); font-size:15px; font-weight:800; font-variant-numeric:tabular-nums; }
-.grade-point-absence { color:var(--ink-soft); font-weight:650; }
+.grade-points-tutor { color:var(--ink-soft); font-size:12px; font-weight:500; }
+.grade-points-scroll { max-width:100%; min-width:0; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; margin-top:10px; border:1px solid var(--glass-border); border-radius:12px; scrollbar-width:thin; scrollbar-color:var(--glass-border) transparent; }
+.grade-points-scroll:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+.grade-points-table { table-layout:fixed; width:100%; min-width:calc(76px + var(--grade-column-count, 1) * 48px); border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums; }
+.grade-label-column { width:76px; }
+.grade-points-table th, .grade-points-table td { padding:11px 5px; text-align:center; border-right:1px solid var(--glass-border); border-bottom:1px solid var(--glass-border); background:var(--paper); }
+.grade-points-table tr > :last-child { border-right:0; }
+.grade-points-table tbody tr:last-child > * { border-bottom:0; }
+.grade-points-table th { color:var(--ink); font-size:12px; font-weight:600; }
+.grade-points-table tr > :first-child { position:sticky; left:0; z-index:1; text-align:center; }
+.grade-month-row th { background:color-mix(in srgb,var(--accent) 24%,var(--paper)); }
+.grade-date-row th { background:color-mix(in srgb,var(--accent) 12%,var(--paper)); }
+.grade-points-table time { display:block; white-space:nowrap; font-size:13px; font-weight:500; }
+.grade-point-mark { display:inline; padding:0; color:var(--ink); font-size:14px; font-weight:650; font-variant-numeric:tabular-nums; }
+.grade-point-absence { color:var(--ink-soft); font-weight:500; }
 .grade-points-empty, .grade-points-error { margin:0; color:var(--ink-soft); font-size:13px; line-height:1.6; }
 .grade-points-retry { margin-top:8px; padding:8px 12px; border:1px solid var(--glass-border); border-radius:12px; background:var(--paper-2); color:var(--accent); font:inherit; cursor:pointer; }
 .push-preferences { margin-block:var(--card-gap); padding:16px; border:1px solid var(--glass-border); border-radius:24px; background:var(--paper-2); }
