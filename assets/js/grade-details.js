@@ -58,26 +58,30 @@
   const inside = (point, period) => point.date >= period.start && point.date <= period.end;
   const filterGroups = (groups, predicate) => groups.map(group => ({ ...group, marks: group.marks.filter(predicate) }));
   const journalDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Almaty', year:'numeric', month:'2-digit', day:'2-digit'});
-  function unconfirmedRk2Mark(entry) {
-    if (!entry.periods) return null;
-    const metrics = new Map((Array.isArray(entry.metrics) ? entry.metrics : [])
-      .filter(metric => typeof metric?.name === 'string')
-      .map(metric => [metric.name.toLowerCase().replace(/[\s.]/g, ''), metric.mark]));
+  function unconfirmedRk2Marks(entry) {
+    if (!entry.periods || !Array.isArray(entry.metrics)) return [];
+    const metrics = entry.metrics.filter(metric => typeof metric?.name === 'string')
+      .map(metric => [metric.name.toLowerCase().replace(/[\s.]/g, ''), metric.mark]);
+    const values = (pattern, period) => metrics
+      .filter(([name]) => pattern.test(name) && name.endsWith(period))
+      .map(([,mark]) => mark);
+    const checkpoint = /^рк/;
+    const average = /^ср(?:тек|едн[а-яё]*тек)/;
     const asNumber = value => typeof value === 'number' || typeof value === 'string' && /^\d+(?:[.,]\d+)?$/.test(value.trim())
       ? Number(String(value).replace(',', '.')) : NaN;
-    const rk2 = metrics.get('рк2');
-    const average2 = metrics.get('сртек2');
-    if (typeof rk2 !== 'string' || !/^\s*[-–—]\s*$/.test(rk2) || asNumber(average2) !== 0) return null;
+    const isBlank = value => value == null || typeof value === 'string' && /^\s*[-–—]?\s*$/.test(value);
+    const rk2 = values(checkpoint, '2');
+    const average2 = values(average, '2');
+    if ((!rk2.length && !average2.length) || !rk2.every(isBlank)
+      || !average2.every(value => isBlank(value) || asNumber(value) === 0)) return [];
 
-    // A lone value stamped today can mirror the first period's summary even
-    // though the journal still reports an empty second period. Keep it out of
-    // confirmed grades until the journal or the detailed entries corroborate it.
+    // Summary copies can appear in several groups. Only withhold them when
+    // every numeric entry in RK2 has today's date and mirrors an RK1 summary.
+    const today = journalDate.format(new Date());
+    const previous = new Set([...values(checkpoint, '1'), ...values(average, '1')].map(asNumber));
     const marks = entry.groups.flatMap(group => group.marks)
       .filter(point => typeof point.mark === 'number' && inside(point, entry.periods[1]));
-    if (marks.length !== 1) return null;
-    const [point] = marks;
-    if (point.date !== journalDate.format(new Date()) || point.mark <= 0) return null;
-    return [metrics.get('сртек1'), metrics.get('рк1')].some(value => asNumber(value) === point.mark) ? point : null;
+    return marks.every(point => point.date === today && point.mark > 0 && previous.has(point.mark)) ? marks : [];
   }
   const formatMark = value => value.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
   function trendData(groups) {
@@ -119,8 +123,8 @@
     return `<section class="grade-trend">${heading}<p class="grade-period-note">За весь семестр · среднее за день · шкала 0–100</p><div class="grade-trend-stats"><div><span>Средняя оценка</span><strong>${formatMark(data.mean)}</strong></div><div><span>Всего оценок</span><strong>${data.count}</strong></div></div><svg class="grade-trend-chart" viewBox="0 0 320 150" role="img" aria-label="${escape(chartLabel)}"><g class="grade-trend-grid" aria-hidden="true">${grid}${labels}</g>${line}${dots}</svg><p class="grade-period-note">${change} Простое среднее без весов; итог РК смотри в карточке предмета.</p></section>`;
   }
   function periodsHtml(entry) {
-    const unconfirmed = unconfirmedRk2Mark(entry);
-    if (unconfirmed) entry = {...entry, groups:filterGroups(entry.groups, point => point !== unconfirmed)};
+    const unconfirmed = new Set(unconfirmedRk2Marks(entry));
+    if (unconfirmed.size) entry = {...entry, groups:filterGroups(entry.groups, point => !unconfirmed.has(point))};
     const ready = !!entry.periods, selected = ready || entry.selected === 'trend' ? entry.selected : 'all';
     const absenceNote = entry.groups.some(group => group.marks.some(point => point.mark === null && point.status === 'absent'))
       ? '<p class="grade-period-note">«н» — отсутствие на занятии. В количество оценок, среднее и график эта отметка не входит.</p>' : '';

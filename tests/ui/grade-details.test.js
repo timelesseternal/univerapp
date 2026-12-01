@@ -180,6 +180,24 @@ test('a lone value dated today that mirrors RK1 is withheld when the journal rep
   assert.match(ui.body.innerHTML,/datetime="2026-12-01"/);
 });
 
+test('today’s summary copies can span groups and a blank RK2 metric can be omitted',async()=>{
+  const groups=[
+    {name:'WT-L',marks:[{date:'2026-12-01',mark:90}]},
+    {name:'WT-Lab',marks:[{date:'2026-12-01',mark:85},{date:'2026-11-30',mark:null,status:'absent'}]},
+  ];
+  const ui=setup(async()=>({groups}),{calendar:async()=>calendar(),now:'2026-12-01T12:00:00Z'});
+  ui.context.subjects[0].exams=[
+    {name:'Средний тек. 1',mark:'90,00'},{name:'РК 1',mark:85},{name:'Ср. тек. 2',mark:0},
+  ];
+  ui.open();await flush();
+  assert.match(ui.body.innerHTML,/РК 2<span>0<\/span>/);
+  assert.doesNotMatch(ui.body.innerHTML,/datetime="2026-12-01"/);
+  assert.match(ui.body.innerHTML,/>н<\/span>/);
+  ui.context.subjects[0].exams.push({name:'РК 2',mark:0});
+  ui.open();await flush();
+  assert.match(ui.body.innerHTML,/РК 2<span>2<\/span>/);
+});
+
 test('a matching RK1 value on an older date or alongside other RK2 marks stays visible',async()=>{
   for(const marks of [[{date:'2026-11-30',mark:90}],[{date:'2026-12-01',mark:90},{date:'2026-11-30',mark:80}],[{date:'2026-12-01',mark:0}]]) {
     const ui=setup(async()=>({groups:[{name:'WT-L',marks}]}),{calendar:async()=>calendar(),now:'2026-12-01T12:00:00Z'});
