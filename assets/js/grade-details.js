@@ -96,58 +96,18 @@
     const withoutCopy = round((total - copies[0].mark) / (marks.length - 1));
     return withoutCopy === expected && withCopy !== expected ? copies : [];
   }
-  const formatMark = value => value.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
-  function trendData(groups) {
-    const days = new Map(); let total = 0, count = 0;
-    for (const group of groups) for (const point of group.marks) {
-      const stamp = Date.parse(point.date + 'T00:00:00Z');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(point.date) || !Number.isFinite(stamp)
-        || new Date(stamp).toISOString().slice(0,10) !== point.date) throw new Error('invalid_point');
-      if (point.mark === null && point.status === 'absent') continue;
-      if (typeof point.mark !== 'number' || !Number.isFinite(point.mark) || point.mark < 0 || point.mark > 100) throw new Error('invalid_point');
-      const day = days.get(point.date) || { date: point.date, stamp, sum: 0, count: 0 };
-      day.sum += point.mark; day.count++; days.set(point.date, day);
-      total += point.mark; count++;
-    }
-    const points = [...days.values()].sort((a,b) => a.stamp-b.stamp).map(day => ({ ...day, mean: day.sum/day.count }));
-    return { points, count, mean: count ? total/count : null,
-      change: points.length > 1 ? points.at(-1).mean-points[0].mean : null };
-  }
-  function trendHtml(groups) {
-    const data = trendData(groups);
-    const heading = '<h3 class="grade-trend-title">Динамика оценок</h3>';
-    if (!data.count) return `<section class="grade-trend">${heading}<p class="grade-period-note">За семестр пока нет оценок для графика.</p></section>`;
-    const points = data.points, first = points[0], last = points.at(-1);
-    const x = point => points.length === 1 ? 168 : 32 + (point.stamp-first.stamp)/(last.stamp-first.stamp)*272;
-    const y = point => 112-point.mean*.92;
-    const xy = point => `${x(point).toFixed(2)},${y(point).toFixed(2)}`;
-    const changeValue = data.change === null ? null : Math.round(data.change*100)/100;
-    const change = changeValue === null ? 'Для сравнения нужна ещё одна дата.'
-      : `Последняя дата к первой: ${changeValue > 0 ? '+' : changeValue < 0 ? '−' : ''}${formatMark(Math.abs(changeValue))} б.`;
-    const chartLabel = `Средние оценки по датам, шкала от 0 до 100. С ${dateLabel(first.date)} по ${dateLabel(last.date)}.`;
-    const grid = [0,50,100].map(mark => `<line x1="32" x2="304" y1="${112-mark*.92}" y2="${112-mark*.92}"/><text x="24" y="${116-mark*.92}" text-anchor="end">${mark}</text>`).join('');
-    const line = points.length > 1 ? `<polyline class="grade-trend-line" points="${points.map(xy).join(' ')}"/>` : '';
-    const dots = points.map(point => {
-      const label = `${dateLabel(point.date)}: среднее ${formatMark(point.mean)}, оценок ${point.count}`;
-      return `<circle class="grade-trend-dot" cx="${x(point).toFixed(2)}" cy="${y(point).toFixed(2)}" r="3"><title>${escape(label)}</title></circle>`;
-    }).join('');
-    const labels = points.length === 1 ? `<text x="168" y="140" text-anchor="middle">${dateLabel(first.date)}</text>`
-      : `<text x="32" y="140">${dateLabel(first.date)}</text><text x="304" y="140" text-anchor="end">${dateLabel(last.date)}</text>`;
-    return `<section class="grade-trend">${heading}<p class="grade-period-note">За весь семестр · среднее за день · шкала 0–100</p><div class="grade-trend-stats"><div><span>Средняя оценка</span><strong>${formatMark(data.mean)}</strong></div><div><span>Всего оценок</span><strong>${data.count}</strong></div></div><svg class="grade-trend-chart" viewBox="0 0 320 150" role="img" aria-label="${escape(chartLabel)}"><g class="grade-trend-grid" aria-hidden="true">${grid}${labels}</g>${line}${dots}</svg><p class="grade-period-note">${change} Простое среднее без весов; итог РК смотри в карточке предмета.</p></section>`;
-  }
   function periodsHtml(entry) {
     const unconfirmed = new Set(unconfirmedRk2Marks(entry));
     if (unconfirmed.size) entry = {...entry, groups:filterGroups(entry.groups, point => !unconfirmed.has(point))};
-    const ready = !!entry.periods, selected = ready || entry.selected === 'trend' ? entry.selected : 'all';
+    const ready = !!entry.periods, selected = ready ? entry.selected : 'all';
     const absenceNote = entry.groups.some(group => group.marks.some(point => point.mark === null && point.status === 'absent'))
-      ? '<p class="grade-period-note">«н» — отсутствие на занятии. В количество оценок, среднее и график эта отметка не входит.</p>' : '';
+      ? '<p class="grade-period-note">«н» — отсутствие на занятии. Эта отметка не входит в число оценок.</p>' : '';
     const count = predicate => entry.groups.reduce((total, group) => total + group.marks.filter(point => typeof point.mark === 'number' && predicate(point)).length, 0);
-    const tabs = `<div class="grade-period-tabs" role="group" aria-label="Контрольные точки и динамика">${[['rk1','РК 1'],['rk2','РК 2'],['all','Все'],['trend','Динамика']].map(([id,label]) => {
+    const tabs = `<div class="grade-period-tabs" role="group" aria-label="Контрольные точки">${[['rk1','РК 1'],['rk2','РК 2'],['all','Все']].map(([id,label]) => {
       const period = entry.periods?.find(item => item.id === id);
-      const amount = ready && id !== 'trend' ? count(point => id === 'all' || inside(point, period)) : null;
+      const amount = ready ? count(point => id === 'all' || inside(point, period)) : null;
       return `<button type="button" data-grade-period="${id}" aria-pressed="${selected === id}" ${['rk1','rk2'].includes(id) && !ready ? 'disabled' : ''}>${label}${amount == null ? '' : `<span>${amount}</span>`}</button>`;
     }).join('')}</div>`;
-    if (selected === 'trend') return tabs + absenceNote + trendHtml(entry.groups);
     if (!ready) return tabs + absenceNote + `<p class="grade-period-note" role="status">${entry.calendarPending ? 'Определяем периоды по академическому календарю. Пока показаны все оценки.' : 'Не удалось определить границы РК для этого семестра. Показаны все оценки.'}</p>`
       + (!entry.calendarPending && entry.retryCalendar ? '<button type="button" class="grade-calendar-retry">Повторить загрузку календаря</button>' : '') + groupsHtml(entry.groups);
     const outside = point => !entry.periods.some(period => inside(point, period));
@@ -248,7 +208,6 @@
   }
   window.unilinkGradeDetails = {
     groupsHtml,
-    trendData,
     attach(root, context) {
       const revision = epoch;
       if (root.gradeDetailsToggle) root.removeEventListener('toggle', root.gradeDetailsToggle, true);

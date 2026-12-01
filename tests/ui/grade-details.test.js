@@ -174,7 +174,6 @@ test('a lone value dated today that mirrors RK1 is withheld when the journal rep
   assert.match(ui.body.innerHTML,/РК 2<span>0<\/span>/);
   assert.match(ui.body.innerHTML,/Оценок за контрольные точки пока нет/);
   ui.choose('all');assert.equal((ui.body.innerHTML.match(/>90<\/span>/g)||[]).length,1);
-  ui.choose('trend');assert.equal((ui.body.innerHTML.match(/class="grade-trend-dot"/g)||[]).length,1);
   ui.context.subjects[0].exams[2].mark='90';
   ui.open();await flush();ui.choose('rk2');
   assert.match(ui.body.innerHTML,/datetime="2026-12-01"/);
@@ -220,7 +219,7 @@ test('removes the rounded RK1 copy when the three dated RK2 marks explain the re
   ui.open();await flush();
   assert.match(ui.body.innerHTML,/РК 2<span>3<\/span>/);
   assert.match(ui.body.innerHTML,/datetime="2026-11-24"/);
-  for(const tab of ['rk2','all','trend']){
+  for(const tab of ['rk2','all']){
     ui.choose(tab); assert.doesNotMatch(ui.body.innerHTML,/2026-12-01|01\.12\.2026/);
   }
   // The same values do not establish a duplicate if the reported average
@@ -302,80 +301,30 @@ test('logout discards a late calendar response', async () => {
   assert.equal(ui.body.innerHTML,before);
 });
 
-test('trend sorts dates, combines same-day marks and weights the overall mean by the number of marks', () => {
-  const ui=setup(async()=>({groups:[]}));
-  const data=ui.api.trendData([{marks:[{date:'2026-10-05',mark:100},{date:'2026-10-01',mark:0}]},
-    {marks:[{date:'2026-10-01',mark:80},{date:'2026-10-01',mark:40}]}]);
-  assert.equal(data.count,4);assert.equal(data.mean,55);
-  assert.equal(data.points[0].date,'2026-10-01');assert.equal(data.points[0].mean,40);assert.equal(data.points[0].count,3);
-  assert.equal(data.points[1].mean,100);assert.equal(data.change,60);
-});
-
-test('empty and single-date trends have no invented change; invalid dates and marks are rejected', () => {
-  const ui=setup(async()=>({groups:[]}));
-  const empty=ui.api.trendData([{marks:[]}]);assert.equal(empty.mean,null);assert.equal(empty.change,null);assert.equal(empty.count,0);
-  const single=ui.api.trendData([{marks:[{date:'2026-10-01',mark:0}]}]);assert.equal(single.mean,0);assert.equal(single.change,null);
-  for(const point of [{date:'2026-02-30',mark:80},{date:'2026-10-01',mark:NaN},{date:'2026-10-01',mark:101},{date:'bad',mark:50}]) {
-    assert.throws(()=>ui.api.trendData([{marks:[point]}]),/invalid_point/);
-  }
-});
-
-test('static semester trend is the fourth view and the other views contain only mark tables', async () => {
+test('checkpoint tabs contain RK1, RK2 and All with no chart', async () => {
   let calls=0;
   const ui=setup(async()=>{calls++;return {groups:periodGroups};},{calendar:async()=>calendar()});
   ui.open();await flush();
-  assert.deepEqual([...ui.body.innerHTML.matchAll(/data-grade-period="([^"]+)"/g)].map(match=>match[1]),['rk1','rk2','all','trend']);
+  assert.deepEqual([...ui.body.innerHTML.matchAll(/data-grade-period="([^"]+)"/g)].map(match=>match[1]),['rk1','rk2','all']);
   for(const id of ['rk1','rk2','all']) {
-    ui.choose(id);assert.doesNotMatch(ui.body.innerHTML,/grade-trend-chart/);assert.match(ui.body.innerHTML,/<table/);
+    ui.choose(id);assert.match(ui.body.innerHTML,/<table/);assert.doesNotMatch(ui.body.innerHTML,/<svg|Динамика/);
   }
-  ui.choose('trend');
-  assert.match(ui.body.innerHTML,/Динамика оценок/);assert.match(ui.body.innerHTML,/За весь семестр/);
-  assert.equal((ui.body.innerHTML.match(/class="grade-trend-dot"/g)||[]).length,6);
-  assert.match(ui.body.innerHTML,/Последняя дата к первой: \+22 б\./);
-  assert.match(ui.body.innerHTML,/role="img"/);
-  assert.doesNotMatch(ui.body.innerHTML,/role="button"|data-grade-trend-point|grade-trend-selection|<table/);
-  assert.equal((ui.body.innerHTML.match(/<button /g)||[]).length,4);
-  ui.open();await flush();assert.match(ui.body.innerHTML,/data-grade-period="trend" aria-pressed="true"/);
   assert.equal(calls,1);
 });
 
-test('single-day trend has no change and an empty semester has no chart', async () => {
-  const ui=setup(async()=>({groups}),{calendar:async()=>calendar(),now:'2026-10-10T12:00:00Z'});
-  ui.open();await flush();ui.choose('trend');
-  assert.match(ui.body.innerHTML,/Для сравнения нужна ещё одна дата/);
-  assert.match(ui.body.innerHTML,/cx="168\.00"/);assert.doesNotMatch(ui.body.innerHTML,/<polyline/);
-  assert.match(ui.body.innerHTML,/шкала 0–100/);
-  const empty=setup(async()=>({groups:[]}));empty.open();await flush();empty.choose('trend');
-  assert.match(empty.body.innerHTML,/пока нет оценок для графика/);assert.doesNotMatch(empty.body.innerHTML,/<svg/);
-});
-
-test('trend is available without a calendar and stays selected when a pending calendar resolves', async () => {
-  let finish;
-  const ui=setup(async()=>({groups:periodGroups}),{calendar:()=>new Promise(resolve=>{finish=resolve;})});
-  ui.open();await flush();ui.choose('trend');
-  assert.match(ui.body.innerHTML,/grade-trend-chart/);assert.doesNotMatch(ui.body.innerHTML,/Не удалось определить|Определяем периоды/);
-  finish(calendar());await flush();assert.match(ui.body.innerHTML,/data-grade-period="trend" aria-pressed="true"/);
-  const missing=setup(async()=>({groups:periodGroups}),{calendar:async()=>{throw new Error('offline');}});
-  missing.open();await flush();missing.choose('trend');assert.match(missing.body.innerHTML,/grade-trend-chart/);
-});
-
-test('attendance renders in RK tables but is excluded from grade counters and trend calculations',async()=>{
+test('attendance renders in RK tables but is excluded from grade counters',async()=>{
   const entries=[{name:'WT-Lab',marks:[{mark:null,status:'absent',date:'2026-09-15'},
     {mark:null,status:'absent',date:'2026-10-30'},{mark:90,date:'2026-10-30'},{mark:0,date:'2026-11-01'},
     {mark:null,status:'absent',date:'2026-12-15'}]}];
   const ui=setup(async()=>({groups:entries}),{calendar:async()=>calendar()});ui.open();await flush();
   assert.match(ui.body.innerHTML,/aria-label="Отсутствие на занятии">н</);
-  assert.match(ui.body.innerHTML,/среднее и график эта отметка не входит/);
+  assert.match(ui.body.innerHTML,/Эта отметка не входит в число оценок/);
   assert.match(ui.body.innerHTML,/РК 2<span>2<\/span>/);
-  const trend=ui.api.trendData(entries);assert.equal(trend.count,2);assert.equal(trend.mean,45);assert.equal(trend.points.length,2);
   ui.choose('all');assert.equal((ui.body.innerHTML.match(/grade-point-absence/g)||[]).length,3);
   assert.doesNotMatch(ui.body.innerHTML,/grade-period-section/);
-  ui.choose('trend');assert.match(ui.body.innerHTML,/>45<\/strong>/);
-  assert.equal((ui.body.innerHTML.match(/class="grade-trend-dot"/g)||[]).length,2);
 });
 
-test('attendance-only subjects remain readable and do not create a numeric grade or trend',async()=>{
+test('attendance-only subjects remain readable and do not create a numeric grade',async()=>{
   const ui=setup(async()=>({groups:[{name:'WT-Lab',marks:[{mark:null,status:'absent',date:'2026-11-01'}]}]}),{calendar:async()=>calendar()});
   ui.open();await flush();assert.match(ui.body.innerHTML,/>н<\/span>/);assert.doesNotMatch(ui.body.innerHTML,/Оценок за контрольные точки пока нет/);
-  ui.choose('trend');assert.match(ui.body.innerHTML,/пока нет оценок для графика/);assert.doesNotMatch(ui.body.innerHTML,/<svg/);
 });
