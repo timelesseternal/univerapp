@@ -18,6 +18,29 @@ test('control points preserve dates, zero and multiple marks on one day, sorted 
   empty[0].Marks=null;assert.deepEqual(normalizeGradeDetails(empty)[0].marks,[]);
   const absent=sample();absent[0].Marks={9:{Marks:{15:[point(15,null)]}}};assert.deepEqual(normalizeGradeDetails(absent)[0].marks,[]);
 });
+
+test('an RK1 calendar cell cannot become a November RK2 grade because its MarkDate differs',()=>{
+  const data=[{Id:1,Name:'OPOAK 121152-28-L',TutorFullName:'Teacher',
+    Marks:{9:{Marks:{28:[{Mark:90,MarkDate:{Year:2026,Month:11,Day:28}}]}}}}];
+  const groups=normalizeGradeDetails(data);
+  assert.deepEqual(groups[0].marks,[{mark:90,date:'2026-09-28'}]);
+  assert.equal(groups[0].marks.filter(mark=>mark.date>='2026-10-26'&&mark.date<='2026-12-12').length,0);
+});
+
+test('non-calendar positions never become fabricated dated grades; numeric zero in a real cell remains valid',()=>{
+  const data=[{Id:1,Name:'WT-L',Marks:{
+    0:{Marks:{28:[{Mark:90,MarkDate:{Year:2026,Month:11,Day:28}}]}},
+    11:{Marks:{0:[{Mark:90,MarkDate:{Year:2026,Month:11,Day:28}}],
+      '-1':[{Mark:90,MarkDate:{Year:2026,Month:11,Day:28}}],
+      20:[{Mark:0,MarkDate:{Year:2026,Month:11,Day:20}}]}},
+  }}];
+  assert.deepEqual(normalizeGradeDetails(data)[0].marks,[{mark:0,date:'2026-11-20'}]);
+});
+
+test('calendar cell day and month are validated even when MarkDate looks valid',()=>{
+  const data=[{Id:1,Name:'WT-L',Marks:{2:{Marks:{30:[point(15)]}}}}];
+  assert.throws(()=>normalizeGradeDetails(data),error=>error.diagnostic==='GD_FORMAT_CALENDAR_DATE_OBJECT');
+});
 test('malformed replies and invalid dates do not masquerade as no grades',()=>{
   for(const data of [null,{},[null],[{Id:1,Name:'Subject'}]])assert.throws(()=>normalizeGradeDetails(data));
   const bad=sample();bad[0].Marks[9].Marks[15][0].MarkDate={Year:2026,Month:2,Day:30};assert.throws(()=>normalizeGradeDetails(bad));

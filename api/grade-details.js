@@ -47,15 +47,24 @@ export function normalizeGradeDetails(data) {
     if (!text(group.Name, 'GROUP_NAME')) throw formatError('invalid_group', 'GROUP_NAME', group.Name);
     if (!Object.hasOwn(group, 'Marks')) throw formatError('invalid_marks', 'MARKS', undefined);
     const marks = [];
-    for (const month of Object.values(markMap(group.Marks, 'invalid_marks'))) {
+    for (const [monthNumber, month] of Object.entries(markMap(group.Marks, 'invalid_marks'))) {
       if (month == null) continue;
+      // Only actual calendar cells are dated lessons. Zero/negative dictionary
+      // positions cannot identify a month or day and must never become marks.
+      if (/^-?\d+$/.test(monthNumber) && Number(monthNumber) <= 0) continue;
+      if (!queryInteger(monthNumber, 1, 12)) throw formatError('invalid_date', 'MONTH', monthNumber);
       if (typeof month !== 'object' || Array.isArray(month) || !Object.hasOwn(month, 'Marks')) throw formatError('invalid_month', 'MONTH_ENTRY', month);
-      for (const day of Object.values(markMap(month.Marks, 'invalid_month'))) {
+      for (const [dayNumber, day] of Object.entries(markMap(month.Marks, 'invalid_month'))) {
         if (day == null) continue;
+        if (/^-?\d+$/.test(dayNumber) && Number(dayNumber) <= 0) continue;
+        if (!queryInteger(dayNumber, 1, 31)) throw formatError('invalid_date', 'DAY', dayNumber);
         if (!Array.isArray(day)) throw formatError('invalid_day', 'DAY_ENTRIES', day);
         for (const point of day) {
           if (!point || point.Mark == null || typeof point.Mark === 'string' && point.Mark.trim() === '') continue;
-          const date = dateValue(point.MarkDate);
+          const recordedDate = dateValue(point.MarkDate);
+          // Match the cell displayed by Platonus, not a possibly different
+          // timestamp on the mark (for example, a later entry/edit date).
+          const date = dateValue({Year: Number(recordedDate.slice(0,4)), Month: monthNumber, Day: dayNumber});
           // Cyrillic «н» and Platonus' -1 sentinel are attendance, never numeric grades.
           marks.push(point.Mark === -1 || typeof point.Mark === 'string' && /^(?:н|-1)$/i.test(point.Mark.trim())
             ? { mark: null, status: 'absent', date }

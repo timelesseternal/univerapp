@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {installLoading} from '../helpers/loading.js';
+import {normalizeGradeDetails} from '../../api/grade-details.js';
 const source=readFileSync(new URL('../../assets/js/grade-details.js',import.meta.url),'utf8');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 function setup(fetch, {calendar, now = '2026-11-16T12:00:00Z'} = {}) {
@@ -175,6 +176,22 @@ test('failed refresh of empty RK2 never leaks cached RK1 grades or a computed me
   assert.match(ui.body.innerHTML,/Оценок за контрольные точки пока нет/);
   assert.doesNotMatch(ui.body.innerHTML,/>90</);assert.match(ui.body.innerHTML,/Не удалось загрузить/);
   ui.choose('rk1');assert.match(ui.body.innerHTML,/>90</);
+});
+
+test('normalized RK1 cells with later record dates leave RK2 empty, including matching journal summary values',async()=>{
+  const normalized=normalizeGradeDetails([{Id:1,Name:'OPOAK-L',Marks:{
+    9:{Marks:{28:[{Mark:90,MarkDate:{Year:2026,Month:11,Day:28}}]}},
+    11:{Marks:{0:[{Mark:90,MarkDate:{Year:2026,Month:11,Day:28}}]}},
+  }}]);
+  const ui=setup(async()=>({groups:normalized}),{calendar:async()=>calendar()});
+  ui.context.subjects[0].exams=[{name:'Ср.тек.1',mark:90},{name:'РК1',mark:90},{name:'Ср.тек.2',mark:0}];
+  ui.open();await flush();
+  assert.match(ui.body.innerHTML,/data-grade-period="rk2" aria-pressed="true"/);
+  assert.match(ui.body.innerHTML,/РК 2<span>0<\/span>/);
+  assert.match(ui.body.innerHTML,/Оценок за контрольные точки пока нет/);
+  assert.doesNotMatch(ui.body.innerHTML,/grade-points-table|>90<|2026-11-28/);
+  ui.choose('rk1');assert.match(ui.body.innerHTML,/>90<\/span>/);
+  assert.match(ui.body.innerHTML,/datetime="2026-09-28"/);
 });
 
 test('October 24 and 25 grades stay in RK1 while Monday October 26 starts RK2',async()=>{
