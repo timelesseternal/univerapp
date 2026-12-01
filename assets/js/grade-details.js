@@ -72,16 +72,29 @@
     const isBlank = value => value == null || typeof value === 'string' && /^\s*[-–—]?\s*$/.test(value);
     const rk2 = values(checkpoint, '2');
     const average2 = values(average, '2');
-    if ((!rk2.length && !average2.length) || !rk2.every(isBlank)
-      || !average2.every(value => isBlank(value) || asNumber(value) === 0)) return [];
+    if ((!rk2.length && !average2.length) || !rk2.every(isBlank)) return [];
 
-    // Summary copies can appear in several groups. Only withhold them when
-    // every numeric entry in RK2 has today's date and mirrors an RK1 summary.
+    const round = value => Math.round(value * 100) / 100;
     const today = journalDate.format(new Date());
-    const previous = new Set([...values(checkpoint, '1'), ...values(average, '1')].map(asNumber));
+    const previous = new Set([...values(checkpoint, '1'), ...values(average, '1')].map(value => round(asNumber(value))));
     const marks = entry.groups.flatMap(group => group.marks)
       .filter(point => typeof point.mark === 'number' && inside(point, entry.periods[1]));
-    return marks.every(point => point.date === today && point.mark > 0 && previous.has(point.mark)) ? marks : [];
+    const copies = marks.filter(point => point.date === today && point.mark > 0 && previous.has(round(point.mark)));
+    if (!copies.length) return [];
+    if (average2.every(value => isBlank(value) || asNumber(value) === 0)) {
+      return copies.length === marks.length ? copies : [];
+    }
+
+    // If RK2 already has grades, only withhold a single identifiable copy
+    // whose removal reconciles the table with the journal's reported average.
+    if (copies.length !== 1 || marks.length < 2) return [];
+    const averages = average2.filter(value => !isBlank(value)).map(value => round(asNumber(value)));
+    const expected = averages[0];
+    if (!(expected > 0 && expected <= 100) || !averages.every(value => value === expected)) return [];
+    const total = marks.reduce((sum, point) => sum + point.mark, 0);
+    const withCopy = round(total / marks.length);
+    const withoutCopy = round((total - copies[0].mark) / (marks.length - 1));
+    return withoutCopy === expected && withCopy !== expected ? copies : [];
   }
   const formatMark = value => value.toLocaleString('ru-RU', { maximumFractionDigits: 2 });
   function trendData(groups) {

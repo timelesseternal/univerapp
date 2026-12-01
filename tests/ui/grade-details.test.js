@@ -207,6 +207,32 @@ test('a matching RK1 value on an older date or alongside other RK2 marks stays v
   }
 });
 
+test('removes the rounded RK1 copy when the three dated RK2 marks explain the reported average',async()=>{
+  const groups=[
+    {name:'NBD-L',marks:[{date:'2026-12-01',mark:82.85714285714286}]},
+    {name:'NBD-Lab',marks:[{date:'2026-10-27',mark:80},{date:'2026-11-10',mark:80},{date:'2026-11-24',mark:90}]},
+  ];
+  const ui=setup(async()=>({groups}),{calendar:async()=>calendar(),now:'2026-12-01T12:00:00Z'});
+  ui.context.subjects[0].exams=[
+    {name:'Ср.тек. 1',mark:'82.86'},{name:'РК 1',mark:'82.86'},
+    {name:'Ср.тек. 2',mark:'83.33'},{name:'РК 2',mark:'-'},
+  ];
+  ui.open();await flush();
+  assert.match(ui.body.innerHTML,/РК 2<span>3<\/span>/);
+  assert.match(ui.body.innerHTML,/datetime="2026-11-24"/);
+  for(const tab of ['rk2','all','trend']){
+    ui.choose(tab); assert.doesNotMatch(ui.body.innerHTML,/2026-12-01|01\.12\.2026/);
+  }
+  // The same values do not establish a duplicate if the reported average
+  // supports all four marks or the difference remains unexplained.
+  for(const average of ['83.21','84']){
+    ui.context.subjects[0].exams[2].mark=average;
+    ui.open();await flush();ui.choose('rk2');
+    assert.match(ui.body.innerHTML,/РК 2<span>4<\/span>/);
+    assert.match(ui.body.innerHTML,/datetime="2026-12-01"/);
+  }
+});
+
 test('failed refresh of empty RK2 never leaks cached RK1 grades or a computed mean',async()=>{
   let calls=0;
   const ui=setup(async()=>{if(++calls>1)throw new Error('offline');return {groups:[{name:'WT-L',marks:[{date:'2026-09-10',mark:90}]}]};},{calendar:async()=>calendar()});
