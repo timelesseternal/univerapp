@@ -166,6 +166,29 @@ test('RK1 is selected through its last day and an empty RK2 explicitly shows no 
   assert.match(ui.body.innerHTML,/Оценок за контрольные точки пока нет/);assert.doesNotMatch(ui.body.innerHTML,/>90</);
 });
 
+test('a lone value dated today that mirrors RK1 is withheld when the journal reports empty RK2',async()=>{
+  const groups=[{name:'WT-L',marks:[{date:'2026-10-02',mark:90},{date:'2026-12-01',mark:90}]}];
+  const ui=setup(async()=>({groups}),{calendar:async()=>calendar(),now:'2026-11-30T20:00:00Z'});
+  ui.context.subjects[0].exams=[{name:'Ср.тек. 1',mark:'90.00'},{name:'РК 2',mark:'-'},{name:'Ср.тек. 2',mark:'0'}];
+  ui.open();await flush();
+  assert.match(ui.body.innerHTML,/РК 2<span>0<\/span>/);
+  assert.match(ui.body.innerHTML,/Оценок за контрольные точки пока нет/);
+  ui.choose('all');assert.equal((ui.body.innerHTML.match(/>90<\/span>/g)||[]).length,1);
+  ui.choose('trend');assert.equal((ui.body.innerHTML.match(/class="grade-trend-dot"/g)||[]).length,1);
+  ui.context.subjects[0].exams[2].mark='90';
+  ui.open();await flush();ui.choose('rk2');
+  assert.match(ui.body.innerHTML,/datetime="2026-12-01"/);
+});
+
+test('a matching RK1 value on an older date or alongside other RK2 marks stays visible',async()=>{
+  for(const marks of [[{date:'2026-11-30',mark:90}],[{date:'2026-12-01',mark:90},{date:'2026-11-30',mark:80}],[{date:'2026-12-01',mark:0}]]) {
+    const ui=setup(async()=>({groups:[{name:'WT-L',marks}]}),{calendar:async()=>calendar(),now:'2026-12-01T12:00:00Z'});
+    ui.context.subjects[0].exams=[{name:'РК 1',mark:90},{name:'РК 2',mark:'-'},{name:'Ср.тек.2',mark:0}];
+    ui.open();await flush();
+    for(const point of marks) assert.match(ui.body.innerHTML,new RegExp(`datetime="${point.date}"`));
+  }
+});
+
 test('failed refresh of empty RK2 never leaks cached RK1 grades or a computed mean',async()=>{
   let calls=0;
   const ui=setup(async()=>{if(++calls>1)throw new Error('offline');return {groups:[{name:'WT-L',marks:[{date:'2026-09-10',mark:90}]}]};},{calendar:async()=>calendar()});
