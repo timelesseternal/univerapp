@@ -461,6 +461,10 @@ if ('serviceWorker' in navigator) {
     if (meta.student) platonusStudent = meta.student;
 
     if (cache.journal !== undefined) liveJournalData = cache.journal;
+    if (liveJournalData?.length && Array.isArray(meta.journalPeriod) && meta.journalPeriod.length === 2
+      && meta.journalPeriod.every(Number.isInteger)) {
+      journalSnapshot = { key: `${authGeneration}-${platonusStudent?.studentID}-${meta.journalPeriod.join('-')}`, at: meta.journalAt || 0, restored: true };
+    }
     if (cache.umkd !== undefined) liveUmkdData = cache.umkd;
 
     const savedWeek = cache.scheduleEntry || cache.trueCurrentEntry;
@@ -498,6 +502,8 @@ if ('serviceWorker' in navigator) {
       scheduleWeekInfo: liveScheduleWeekInfo,
       browsedWeekInfo: browsedWeekInfo,
       trueCurrentWeekInfo: trueCurrentWeekInfo,
+      journalPeriod: journalSnapshot && liveJournalData?.length ? journalSnapshot.key.split('-').slice(-2).map(Number) : null,
+      journalAt: journalSnapshot?.dataAt ?? journalSnapshot?.at,
       cachedAt: Date.now(),
     };
 
@@ -723,6 +729,9 @@ if ('serviceWorker' in navigator) {
     platonusSession = null;
     platonusStudent = null;
     liveJournalData = null;
+    journalSnapshot = null;
+    manualJournalPeriod = null;
+    journalLoadError = null;
     window.unilinkGradeDetails?.reset();
     window.unilinkScheduleDates?.reset();
     gradesLoadFailed = false;
@@ -1101,23 +1110,45 @@ if ('serviceWorker' in navigator) {
     let html = `<header class="screen-brand grades-toolbar"><span>uniq<span class="brand-dot">.</span></span><div class="grades-heading"><p>Твои результаты</p><h1>Оценки</h1></div></header>`;
 
     const subjects = Array.isArray(liveJournalData) ? liveJournalData.filter(subj => subj && typeof subj === 'object') : null;
+    const displayed = journalSnapshot?.key?.startsWith(`${authGeneration}-${platonusStudent.studentID}-`)
+      ? journalSnapshot.key.split('-').slice(-2).map(Number) : null;
     if (subjects?.length) {
-      if (gradesLoadFailed) html += '<div class="notice-panel"><div class="notice-hint">Показаны сохранённые данные. Обновление повторится автоматически.</div></div>';
+      if (gradesLoadFailed || journalSnapshot?.restored) {
+        const at = journalSnapshot?.dataAt ?? journalSnapshot?.at;
+        const periodLabel = displayed ? ` за ${displayed[1]}-й семестр ${displayed[0]}–${displayed[0]+1}` : '';
+        html += `<div class="notice-panel"><div class="notice-hint">Показаны сохранённые оценки${periodLabel}.${at ? ` Последняя загрузка: ${escapeHtml(new Date(at).toLocaleString('ru-RU'))}.` : ''} ${gradesErrorHint()}</div></div>`;
+      }
       html += subjects.map((subj, index) => buildGradeCardHtml(subj, index)).join('');
     } else if (gradesLoadFailed) {
-      html += '<div class="notice-panel"><div class="notice-title">Не удалось загрузить оценки</div><div class="notice-hint">Проверьте интернет. Загрузка повторится автоматически.</div></div>';
+      html += `<div class="notice-panel"><div class="notice-title">Не удалось загрузить оценки</div><div class="notice-hint">${gradesErrorHint()} <button type="button" class="back-link" id="retryGradesBtn">Повторить</button></div></div>`;
+    } else if (journalSnapshot?.empty) {
+      html += '<div class="notice-panel">Platonus пока не вернул оценки за этот семестр.</div>';
     } else {
       html += loadingHtml('Оценки загружаются');
     }
+    if (gradesLoadFailed || manualJournalPeriod) {
+      const now = new Date();
+      const spring = now.getMonth() < 8;
+      const year = displayed?.[0] ?? now.getFullYear() - Number(spring);
+      const term = manualJournalPeriod?.term ?? displayed?.[1] ?? (spring ? 2 : 1);
+      html += `<form class="notice-panel journal-period-form" id="journalPeriodForm"><label>Год начала учебного года <input name="year" type="number" min="1900" max="2200" required value="${manualJournalPeriod?.year ?? year}"></label> <label>Семестр <select name="term"><option value="1">Осенний</option><option value="2" ${term === 2 ? 'selected' : ''}>Весенний</option></select></label> <button class="back-link" type="submit">Загрузить оценки</button></form>`;
+    }
 
     swapContent(container, html, animate, () => {
-      const period = journalSnapshot?.key?.startsWith(`${authGeneration}-${platonusStudent?.studentID}-`)
-        ? journalSnapshot.key.split('-').slice(-2) : null;
+      container.querySelector?.('#retryGradesBtn')?.addEventListener('click', () => refreshGrades(true));
+      container.querySelector?.('#journalPeriodForm')?.addEventListener('submit', event => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const year = Number(form.elements.year.value), term = Number(form.elements.term.value);
+        if (!Number.isInteger(year) || year < 1900 || year > 2200 || ![1, 2].includes(term)) return;
+        manualJournalPeriod = {year, term, generation: authGeneration};
+        refreshGrades(true);
+      });
       const current = trueCurrentWeekInfo || liveScheduleWeekInfo;
       window.unilinkGradeDetails?.attach(container, {
         subjects: subjects || [], studentID: platonusStudent?.studentID, generation: authGeneration,
-        year: period ? Number(period[0]) : current?.studyYear ?? current?.selectedStudyYear,
-        term: period ? Number(period[1]) : current?.term ?? current?.selectedTerm, fetch: platonusFetch,
+        year: displayed?.[0] ?? current?.studyYear ?? current?.selectedStudyYear,
+        term: displayed?.[1] ?? current?.term ?? current?.selectedTerm, fetch: platonusFetch,
         calendar: force => window.univerAcademic.loadCalendar({ student: platonusStudent, fetch: platonusFetch }, force),
       });
     });
@@ -1167,10 +1198,21 @@ if ('serviceWorker' in navigator) {
   let journalRequest = null;
   let journalSnapshot = null, umkdRequest = null, umkdSnapshot = null;
   let desiredJournalKey = null, desiredUmkdKey = null;
+  let manualJournalPeriod = null, journalPeriodRequest = null, journalLoadError = null;
+  function gradesErrorHint() {
+    const code = journalLoadError?.code;
+    if (code === 'login_rate_limit') return 'Достигнут лимит восстановления входа. Повтори через несколько минут.';
+    if (code === 'platonus_unreachable') return 'Platonus не отвечает на запрос восстановления входа.';
+    if (code === 'journal_period_unavailable') return 'Не удалось определить семестр. Выбери его ниже.';
+    if (journalLoadError?.message === 'session_check_unavailable') return 'Не удалось восстановить вход в Platonus.';
+    return gradesLoadFailed ? 'Не удалось получить данные из Platonus.' : '';
+  }
   function fetchJournal(year, term, force = false) {
     if (navigator.onLine === false || offlineStudyMode) return Promise.resolve(liveJournalData);
     const studentID = platonusStudent && platonusStudent.studentID;
     const generation = authGeneration;
+    if (manualJournalPeriod?.generation === generation
+      && (manualJournalPeriod.year !== Number(year) || manualJournalPeriod.term !== Number(term))) return Promise.resolve(null);
     const key = `${generation}-${studentID}-${year}-${term}`;
     desiredJournalKey = key;
     if (journalRequest?.key === key) return journalRequest.work;
@@ -1184,8 +1226,10 @@ if ('serviceWorker' in navigator) {
             // Platonus can temporarily return []: retry on the next visible refresh,
             // without erasing the same semester's cards or persisting an empty journal.
             if (journalSnapshot && journalSnapshot.key !== key) liveJournalData = null;
-            journalSnapshot = { key, at: Date.now(), empty: true };
+            const dataAt = liveJournalData?.length ? journalSnapshot?.dataAt ?? journalSnapshot?.at ?? 0 : 0;
+            journalSnapshot = { key, at: Date.now(), dataAt, empty: true, restored: !!liveJournalData?.length };
             gradesLoadFailed = false;
+            journalLoadError = null;
             if (currentSection === 'grades') renderGrades(false);
             return null;
           }
@@ -1195,13 +1239,15 @@ if ('serviceWorker' in navigator) {
           journalSnapshot = { key, at: Date.now() };
           window.UniverWrapped?.capture({ student: platonusStudent, period: { studyYear: year, term }, journal });
           gradesLoadFailed = false;
+          journalLoadError = null;
           if (currentSection === 'grades') renderGrades(false);
           saveCachedStudentData();
         }
         return journal;
-      }).catch(() => {
+      }).catch(error => {
         if (generation === authGeneration && journalRequest === pending && desiredJournalKey === key) {
           gradesLoadFailed = true;
+          journalLoadError = error;
           if (currentSection === 'grades') renderGrades(false);
         }
         return null;
@@ -1246,14 +1292,42 @@ if ('serviceWorker' in navigator) {
       fetchUmkd(year, term),
     ]).then(([journal, umkd]) => ({ journal, umkd }));
   }
-  function retryGrades() {
-    gradesLoadFailed = false;
-    renderGrades(false);
-    const info = liveScheduleWeekInfo;
-    if (platonusStudent?.studentID && info?.selectedStudyYear && info?.selectedTerm) {
-      fetchJournal(info.selectedStudyYear, info.selectedTerm, true);
-    } else if (!liveLoadInFlight) loadLiveStudentData();
-    else { gradesLoadFailed = true; renderGrades(false); }
+  function refreshGrades(force = false) {
+    if (!platonusStudent?.studentID || !platonusSession || offlineStudyMode || navigator.onLine === false) return;
+    const generation = authGeneration, student = platonusStudent;
+    if (manualJournalPeriod?.generation === generation) return fetchJournal(manualJournalPeriod.year, manualJournalPeriod.term, force);
+    const saved = journalSnapshot?.key.startsWith(`${generation}-${student.studentID}-`)
+      ? journalSnapshot.key.split('-').slice(-2).map(Number) : null;
+    const [year, term] = trueCurrentWeekInfo ? [trueCurrentWeekInfo.studyYear, trueCurrentWeekInfo.term]
+      : liveScheduleWeekInfo?.selectedStudyYear && liveScheduleWeekInfo.selectedTerm
+        ? [liveScheduleWeekInfo.selectedStudyYear, liveScheduleWeekInfo.selectedTerm] : saved || [];
+    if (year && term) return fetchJournal(year, term, force);
+    if (journalPeriodRequest?.generation === generation) return journalPeriodRequest.work;
+    const current = () => generation === authGeneration && student.studentID === platonusStudent?.studentID;
+    const work = (async () => {
+      try {
+        const data = await window.univerAcademic.loadCalendar({student, fetch:platonusFetch}, force);
+        if (!current() || manualJournalPeriod?.generation === generation) return;
+        if (liveScheduleWeekInfo?.selectedStudyYear && liveScheduleWeekInfo.selectedTerm) {
+          return fetchJournal(liveScheduleWeekInfo.selectedStudyYear, liveScheduleWeekInfo.selectedTerm, force);
+        }
+        const today = new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Almaty'});
+        const matches = Number(data?.studentID) === Number(student.studentID) && Array.isArray(data.gradingPeriods)
+          ? data.gradingPeriods.filter(item => item.periods?.some(period => today >= period.start && today <= period.end)) : [];
+        if (matches.length !== 1 || !Number.isInteger(matches[0].studyYear) || ![1,2].includes(matches[0].term)) {
+          throw Object.assign(new Error('journal_period_unavailable'), {code:'journal_period_unavailable'});
+        }
+        return fetchJournal(matches[0].studyYear, matches[0].term, force);
+      } catch (error) {
+        if (current() && !liveScheduleWeekInfo && manualJournalPeriod?.generation !== generation) {
+          journalLoadError = error;
+          gradesLoadFailed = true;
+          if (currentSection === 'grades') renderGrades(false);
+        }
+      }
+    })().finally(() => { if (journalPeriodRequest?.work === work) journalPeriodRequest = null; });
+    journalPeriodRequest = {generation, work};
+    return work;
   }
 
   async function loadLiveStudentData() {
@@ -1278,7 +1352,6 @@ if ('serviceWorker' in navigator) {
         if (generation !== authGeneration) return;
         const info = liveScheduleWeekInfo;
         if (!info || `${info.selectedStudyYear}-${info.selectedTerm}` !== cachedKey) return;
-        if (extras.journal) liveJournalData = extras.journal;
         if (extras.umkd) liveUmkdData = extras.umkd;
         if (currentSection === 'grades' || currentSection === 'umkd') renderCurrentSection();
         saveCachedStudentData();
@@ -1290,6 +1363,7 @@ if ('serviceWorker' in navigator) {
         window.UniverWrapped?.capture({ student: platonusStudent, period: trueCurrentWeekInfo || liveScheduleWeekInfo });
         csSet('platonus_student', JSON.stringify(platonusStudent));
         if (currentSection === 'profile') renderProfile(false);
+        if (currentSection === 'grades' && !liveScheduleWeekInfo) refreshGrades();
         if (!cachedID) refreshStudyProfile();
         return gpa;
       });
@@ -1373,11 +1447,10 @@ if ('serviceWorker' in navigator) {
             ? await scheduleExtras
             : await fetchGradesAndUmkd(info.selectedStudyYear, info.selectedTerm);
         if (generation !== authGeneration) return;
-        if (extras.journal) liveJournalData = extras.journal;
         if (extras.umkd) liveUmkdData = extras.umkd;
       } else {
         // Год/семестр не определились — пробуем УМКД с текущим годом как запасной вариант.
-        gradesLoadFailed = true;
+        if (currentSection === 'grades') refreshGrades();
         const u = await platonusFetch(`/api/umkd?year=${new Date().getFullYear()}&term=1`).catch(() => null);
         if (generation !== authGeneration) return;
         if (u) liveUmkdData = u;
@@ -1414,12 +1487,12 @@ if ('serviceWorker' in navigator) {
   function refreshVisibleAcademicData() {
     if (document.hidden || !platonusSession) return;
     if (currentSection === 'exams') fetchExams();
+    if (currentSection === 'grades') { refreshGrades(); return; }
     const info = liveScheduleWeekInfo;
     if (currentSection === 'profile' && platonusStudent && !studentGroup(platonusStudent)) refreshStudyProfile();
     if (info?.selectedStudyYear && info?.selectedTerm) {
-      if (currentSection === 'grades') fetchJournal(info.selectedStudyYear, info.selectedTerm);
       if (currentSection === 'umkd') fetchUmkd(info.selectedStudyYear, info.selectedTerm);
-    } else if (['grades','umkd'].includes(currentSection) && !liveLoadInFlight) loadLiveStudentData();
+    } else if (currentSection === 'umkd' && !liveLoadInFlight) loadLiveStudentData();
   }
 
   const CITY_COORDS = {
@@ -2226,9 +2299,8 @@ if ('serviceWorker' in navigator) {
     try {
       const refreshData = async () => {
         if (section === 'chat') { await window.univerChat?.refreshNow(); return; }
-        const info = liveScheduleWeekInfo;
-        if (section === 'grades' && info?.selectedStudyYear && info?.selectedTerm) {
-          await fetchJournal(info.selectedStudyYear, info.selectedTerm, true);
+        if (section === 'grades') {
+          await refreshGrades(true);
         } else if (section === 'schedule' && browsedWeekInfo && platonusStudent) {
           const { studyYear, term, week } = browsedWeekInfo;
           await refreshWeekInBackground(studyYear, term, week);

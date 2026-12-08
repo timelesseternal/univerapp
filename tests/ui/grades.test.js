@@ -19,10 +19,12 @@ test('grade fields remain text and an upstream color cannot inject SVG attribute
 function setup(journal,failed=false){
   const element={innerHTML:''};
   const ctx=vm.createContext({navigator:{onLine:true},offlineStudyMode:false,document:{getElementById:()=>element},platonusStudent:{studentID:7},liveJournalData:journal,
-    gradesLoadFailed:failed,journalSnapshot:null,authGeneration:1,trueCurrentWeekInfo:null,liveScheduleWeekInfo:null,
+    gradesLoadFailed:failed,journalSnapshot:null,manualJournalPeriod:null,authGeneration:1,trueCurrentWeekInfo:null,liveScheduleWeekInfo:null,
     swapContent:(target,html)=>{target.innerHTML=html;},buildGradeCardHtml:()=>'<article>Предмет</article>'});
   installLoading(ctx);
   vm.runInContext(source.slice(source.indexOf('  function renderGrades('),source.indexOf('  function renderCurrentSection(')),ctx);
+  vm.runInContext(source.slice(source.indexOf('  function gradesErrorHint('),source.indexOf('  function fetchJournal(')),ctx);
+  ctx.journalLoadError=null;
   return {ctx,element};
 }
 test('an empty journal displays automatic loading without a Platonus warning or refresh button',()=>{
@@ -46,7 +48,7 @@ test('empty journals retry promptly and never overwrite cached grades or recap w
   const ctx=vm.createContext({navigator:{onLine:true},offlineStudyMode:false,Date:{now:()=>now},window:{UniverWrapped:{capture(){captures++;}}},
     platonusStudent:{studentID:7},authGeneration:1,currentSection:'grades',gradesLoadFailed:false,
     liveJournalData:saved,platonusFetch:async()=>{calls++;return responses.shift();},renderGrades(){},saveCachedStudentData(){saves++;}});
-  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function retryGrades')),ctx);
+  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function refreshGrades')),ctx);
   assert.equal(await ctx.fetchJournal(2026,1),null);
   assert.equal(ctx.liveJournalData,saved);assert.equal(saves,0);assert.equal(captures,0);
   await ctx.fetchJournal(2026,1);assert.equal(calls,1);
@@ -59,14 +61,14 @@ test('an empty response for another semester cannot keep the previous semester c
   const ctx=vm.createContext({navigator:{onLine:true},offlineStudyMode:false,window:{},platonusStudent:{studentID:7},authGeneration:1,currentSection:'grades',
     liveJournalData:null,platonusFetch:async path=>path.includes('term=1')?[{subjectName:'Первый семестр'}]:[],
     renderGrades(){},saveCachedStudentData(){}});
-  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function retryGrades')),ctx);
+  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function refreshGrades')),ctx);
   await ctx.fetchJournal(2026,1);await ctx.fetchJournal(2026,2);
   assert.equal(ctx.liveJournalData,null);
 });
-test('a failed refresh preserves cached cards and announces automatic retry',()=>{
+test('a failed refresh preserves cached cards and offers semester selection',()=>{
   const ui=setup([{}],true);ui.ctx.renderGrades(false);
-  assert.match(ui.element.innerHTML,/сохранённые данные/);assert.match(ui.element.innerHTML,/<article>/);
-  assert.match(ui.element.innerHTML,/автоматически/);assert.doesNotMatch(ui.element.innerHTML,/<button/);
+  assert.match(ui.element.innerHTML,/сохранённые оценки/);assert.match(ui.element.innerHTML,/<article>/);
+  assert.match(ui.element.innerHTML,/journalPeriodForm/);
 });
 test('a failed cold load displays an error instead of an endless spinner',()=>{
   const ui=setup(null,true);ui.ctx.renderGrades(false);
@@ -77,7 +79,7 @@ test('grades render while UMKD is pending, and repeated journal requests are sha
   const ctx=vm.createContext({navigator:{onLine:true},offlineStudyMode:false,platonusStudent:{studentID:7},authGeneration:1,currentSection:'grades',gradesLoadFailed:false,
     liveJournalData:null,platonusFetch:path=>{calls++;return path.includes('/grades')?Promise.resolve([{subjectName:'Предмет'}]):new Promise(()=>{});},
     renderGrades(){renders++;},saveCachedStudentData(){}});
-  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function retryGrades')),ctx);
+  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function refreshGrades')),ctx);
   ctx.fetchGradesAndUmkd(2026,1);
   await ctx.fetchJournal(2026,1);
   assert.equal(renders,1);assert.equal(calls,2);assert.equal(ctx.liveJournalData[0].subjectName,'Предмет');
@@ -88,7 +90,7 @@ test('UMKD renders without waiting for grades and fresh responses are reused',as
   const ctx=vm.createContext({navigator:{onLine:true},offlineStudyMode:false,platonusStudent:{studentID:7},authGeneration:1,currentSection:'umkd',selectedUmkdSubject:null,
     liveJournalData:null,liveUmkdData:null,platonusFetch:path=>{calls++;return path.includes('/umkd')?Promise.resolve({records:[]}):new Promise(()=>{});},
     renderUmkdSubjects(){renders++;},saveCachedStudentData(){}});
-  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function retryGrades')),ctx);
+  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function refreshGrades')),ctx);
   ctx.fetchGradesAndUmkd(2026,1);
   await ctx.fetchUmkd(2026,1);
   await ctx.fetchUmkd(2026,1);
@@ -99,7 +101,7 @@ test('grades reuse fresh data, explicit refresh bypasses freshness, and another 
   let calls=0;
   const ctx=vm.createContext({navigator:{onLine:true},offlineStudyMode:false,platonusStudent:{studentID:7},authGeneration:1,currentSection:'schedule',
     liveJournalData:null,platonusFetch:async()=>{calls++;return [];},saveCachedStudentData(){}});
-  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function retryGrades')),ctx);
+  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function refreshGrades')),ctx);
   await ctx.fetchJournal(2026,1);await ctx.fetchJournal(2026,1);
   assert.equal(calls,1);
   await ctx.fetchJournal(2026,1,true);assert.equal(calls,2);
@@ -110,12 +112,32 @@ test('academic refresh pauses when hidden and retries the visible section automa
   const calls=[];
   const ctx=vm.createContext({navigator:{onLine:true},offlineStudyMode:false,document:{hidden:true},platonusSession:'session',
     liveScheduleWeekInfo:{selectedStudyYear:2026,selectedTerm:1},currentSection:'grades',
-    fetchJournal:(...args)=>calls.push(['grades',...args]),fetchUmkd:(...args)=>calls.push(['umkd',...args])});
+    refreshGrades:()=>calls.push(['grades']),fetchUmkd:(...args)=>calls.push(['umkd',...args])});
   vm.runInContext(source.slice(source.indexOf('  function refreshVisibleAcademicData()'),source.indexOf('  const CITY_COORDS')),ctx);
   ctx.refreshVisibleAcademicData();assert.equal(calls.length,0);
   ctx.document.hidden=false;ctx.refreshVisibleAcademicData();
-  assert.deepEqual(calls,[['grades',2026,1]]);
+  assert.deepEqual(calls,[['grades']]);
   ctx.currentSection='umkd';ctx.refreshVisibleAcademicData();assert.deepEqual(calls[1],['umkd',2026,1]);
+});
+
+test('grades load from a confirmed calendar period when timetable metadata is absent',async()=>{
+  const requests=[];
+  const ctx=vm.createContext({navigator:{onLine:true},offlineStudyMode:false,platonusSession:'cookie',authGeneration:1,
+    platonusStudent:{studentID:7},trueCurrentWeekInfo:null,liveScheduleWeekInfo:null,currentSection:'grades',liveJournalData:null,
+    Date:class extends Date {constructor(){super('2026-12-08T12:00:00Z');}},
+    window:{univerAcademic:{loadCalendar:async()=>({studentID:7,gradingPeriods:[{studyYear:2026,term:1,
+      periods:[{start:'2026-10-26',end:'2026-12-12'}]}]})}},
+    platonusFetch:async path=>{requests.push(path);return [{subjectName:'Математика'}];},
+    localCacheKey:key=>key,renderGrades(){},saveCachedStudentData(){}});
+  vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  async function loadLiveStudentData')),ctx);
+  await Promise.all([ctx.refreshGrades(),ctx.refreshGrades()]);
+  assert.deepEqual(requests,['/api/grades?studentID=7&year=2026&term=1']);
+  assert.equal(ctx.liveJournalData[0].subjectName,'Математика');
+  vm.runInContext('manualJournalPeriod = {year:2025, term:2, generation:1}',ctx);
+  await ctx.refreshGrades(true);
+  await ctx.fetchJournal(2026,1);
+  assert.equal(requests.length,2);
+  assert.match(requests[1],/year=2025&term=2$/);
 });
 
 test('late responses or errors from an old semester cannot replace current grades and UMKD',async()=>{
@@ -124,7 +146,7 @@ test('late responses or errors from an old semester cannot replace current grade
     const ctx=vm.createContext({navigator:{onLine:true},offlineStudyMode:false,window:{},platonusStudent:{studentID:7},authGeneration:1,currentSection:'schedule',
       liveJournalData:null,liveUmkdData:null,gradesLoadFailed:false,umkdLoadFailed:false,
       platonusFetch:()=>new Promise((resolve,reject)=>requests.push({resolve,reject})),saveCachedStudentData(){saves++;}});
-    vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function retryGrades')),ctx);
+    vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function refreshGrades')),ctx);
     const fetch=kind==='journal'?ctx.fetchJournal:ctx.fetchUmkd;
     const previous=fetch(2026,1),current=fetch(2026,2);
     const fresh=kind==='journal'?[{subjectName:'Новый семестр'}]:{records:[{name:'Новый семестр'}]};
@@ -142,7 +164,7 @@ test('returning to a fresh cached semester also invalidates a pending request fo
     const requests=[];
     const ctx=vm.createContext({navigator:{onLine:true},offlineStudyMode:false,window:{},platonusStudent:{studentID:7},authGeneration:1,currentSection:'schedule',
       liveJournalData:null,liveUmkdData:null,platonusFetch:()=>new Promise(resolve=>requests.push(resolve)),saveCachedStudentData(){}});
-    vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function retryGrades')),ctx);
+    vm.runInContext(source.slice(source.indexOf('  let journalRequest'),source.indexOf('  function refreshGrades')),ctx);
     const fetch=kind==='journal'?ctx.fetchJournal:ctx.fetchUmkd;
     const fresh=kind==='journal'?[{subjectName:'Текущий'}]:{records:[{name:'Текущий'}]};
     const loaded=fetch(2026,2);requests[0](fresh);await loaded;

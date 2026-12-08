@@ -123,7 +123,9 @@ test('ready grades refresh before the schedule and ignore late data after logout
     platonusStudent: { studentID: 7 }, liveScheduleWeekInfo: { selectedStudyYear: 2026, selectedTerm: 1 },
     currentSection: 'grades', userNavigatedWeek: false, browsedWeekInfo: null,
     liveJournalData: null, liveUmkdData: null,
-    fetchGradesAndUmkd: () => new Promise(resolve => { completeExtras = resolve; }),
+    fetchGradesAndUmkd: () => new Promise(resolve => {
+      completeExtras = extras => { ctx.liveJournalData = extras.journal; resolve(extras); };
+    }),
     platonusFetch: path => path === '/api/gpa' ? new Promise(() => {})
       : new Promise(resolve => { completeSchedule = resolve; }),
     buildScheduleEntryFromPlatonus: () => ({ weekInfo: { studyYear: 2026, term: 1, week: 6 }, schedule: {}, lessonTimes: {} }),

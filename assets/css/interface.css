@@ -96,3 +96,20 @@
   #gradesContainer .grade-card { padding:16px 13px; }
   #sectionChat .chat-person { padding:12px 0; gap:12px; }
 }
+.journal-period-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+.journal-period-form label { display: grid; gap: 6px; font-size: 0.875rem; }
+.journal-period-form :is(input, select) {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-bg, var(--paper-2));
+  color: inherit;
+  font: inherit;
+}
+.journal-period-form button { min-height: 40px; }

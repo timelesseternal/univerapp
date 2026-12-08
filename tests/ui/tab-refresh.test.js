@@ -15,7 +15,7 @@ function setup(section, reduced = false) {
     haptic() {}, scrollAppTo() {},
     liveScheduleWeekInfo: { selectedStudyYear: 2026, selectedTerm: 1 },
     browsedWeekInfo: { studyYear: 2026, term: 1, week: 9 }, platonusStudent: { studentID: 7 },
-    fetchJournal: (...args) => { calls.push(['grades', ...args]); return work; },
+    refreshGrades: (...args) => { calls.push(['grades', ...args]); return work; },
     refreshWeekInBackground: (...args) => { calls.push(['schedule', ...args]); return work; },
     loadLiveStudentData: () => { calls.push('profile'); return work; },
     renderCurrentSection: () => calls.push('render'), switchSection: value => calls.push(['switch', value]) });
