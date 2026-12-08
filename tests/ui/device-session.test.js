@@ -57,6 +57,19 @@ test('temporary server failure keeps remembered login so the next attempt can re
   assert.equal(await browser(database,backend.fetch).restore(),true);
 });
 
+test('remembered login exposes a safe error code and the server retry delay',async()=>{
+  const database=indexedDBFixture(),backend=server();
+  const first=browser(database,backend.fetch),prepared=await first.prepare();
+  await prepared.save(sealDeviceSession(session,prepared.publicKey,host));
+  const limited=browser(database,async()=>new Response('{"error":"login_rate_limit"}',{
+    status:429,headers:{'Retry-After':'108'},
+  }));
+  await assert.rejects(limited.restore(),{code:'login_rate_limit',retryAfter:108});
+  const unavailable=browser(database,async()=>new Response('{"error":"platonus_unreachable"}',{status:502}));
+  await assert.rejects(unavailable.restore(),{code:'platonus_unreachable'});
+  assert.equal(database.records.size,1);
+});
+
 test('expired remembered logins are cleared and never restore a cookie',async()=>{
   const database=indexedDBFixture(),backend=server(),first=browser(database,backend.fetch);
   const prepared=await first.prepare();

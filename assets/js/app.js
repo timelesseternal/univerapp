@@ -152,6 +152,7 @@ if ('serviceWorker' in navigator) {
   let liveUmkdData = null;
   let umkdLoadFailed = false;
   let scheduleLoadFailed = false;  // не удалось загрузить расписание
+  let scheduleLoadError = null;
   let userNavigatedWeek = false;   // пользователь уже листал недели стрелками
   let liveLoadInFlight = false;    // идёт загрузка свежих данных
   let authGeneration = 0;
@@ -763,13 +764,22 @@ if ('serviceWorker' in navigator) {
   }
 
   let reloginInFlight = null;
+  let renewalFailure = null;
   let sessionRevision = 0;
   function silentRelogin(refreshUpstream = false) {
     if (reloginInFlight && refreshUpstream && !reloginInFlight.refreshUpstream) {
       return reloginInFlight.then(() => silentRelogin(true));
     }
     if (!reloginInFlight) {
-      const request = performSilentRelogin(refreshUpstream).finally(() => {
+      const generation = authGeneration, revision = sessionRevision;
+      if (refreshUpstream && renewalFailure?.generation === generation && renewalFailure.revision === revision
+        && Date.now() < renewalFailure.until) return Promise.reject(renewalFailure.error);
+      const request = performSilentRelogin(refreshUpstream).catch(error => {
+        if (refreshUpstream && generation === authGeneration && revision === sessionRevision) {
+          renewalFailure = { generation, revision, error, until: Date.now() + (error.retryAfter || 30) * 1000 };
+        }
+        throw error;
+      }).finally(() => {
         if (reloginInFlight === request) reloginInFlight = null;
       });
       request.refreshUpstream = refreshUpstream;
@@ -1146,6 +1156,7 @@ if ('serviceWorker' in navigator) {
   function retryLiveLoad() {
     haptic('light');
     scheduleLoadFailed = false;
+    scheduleLoadError = null;
     renderSchedule(false);
     updateStatusBarAndLive();
     loadLiveStudentData();
@@ -1341,6 +1352,7 @@ if ('serviceWorker' in navigator) {
         if (generation !== authGeneration) return;
         console.error('Failed to load/parse schedule', err);
         scheduleLoadFailed = true;
+        scheduleLoadError = err;
       }
 
       detectToday();
@@ -2346,10 +2358,17 @@ if ('serviceWorker' in navigator) {
     // Пока расписание не пришло, не показываем «пар нет» — это было бы неправдой.
     if (!browsedWeekInfo && platonusSession) {
       if (!scheduleLoadFailed) { swapContent(container, loadingHtml('Расписание загружается'), animate); return; }
+      const code = scheduleLoadError?.code;
+      const hint = code === 'login_rate_limit' ? 'Достигнут лимит восстановления входа. Повтори через несколько минут.'
+        : code === 'platonus_unreachable' ? 'Platonus не отвечает на запрос восстановления входа.'
+        : code === 'platonus_bad_response' ? 'Platonus вернул неожиданный ответ при восстановлении входа.'
+        : ['security_not_configured', 'session_server_unavailable'].includes(code) ? 'Сервер uniq. не смог восстановить вход.'
+        : scheduleLoadError?.message === 'session_check_unavailable' ? 'Не удалось восстановить сессию Platonus.'
+        : 'Не удалось получить данные из Platonus.';
       swapContent(container, `
         <div class="notice-panel">
           <div class="notice-title">Не удалось загрузить расписание</div>
-          <div class="notice-hint">Не удалось получить данные из Platonus. <button class="back-link" data-action="retryLiveLoad()">Повторить</button></div>
+          <div class="notice-hint">${hint} <button class="back-link" data-action="retryLiveLoad()">Повторить</button></div>
         </div>
       `, animate);
       return;

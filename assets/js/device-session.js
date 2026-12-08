@@ -119,7 +119,19 @@
       if(['session_expired','invalid_credentials','reauthentication_required'].includes(error.error))return null;
       throw new Error('session_check_unavailable');
     }
-    if(!response.ok)throw new Error('session_check_unavailable');
+    if(!response.ok){
+      const data=await response.json?.().catch(()=>null);
+      const error=new Error('session_check_unavailable');
+      if(response.status===429){
+        const seconds=Number(response.headers?.get('Retry-After'));
+        error.code='login_rate_limit';
+        error.retryAfter=Number.isInteger(seconds)&&seconds>0 ? Math.min(seconds,600) : 600;
+      }else if(response.status>=500){
+        error.code=['platonus_unreachable','platonus_bad_response','security_not_configured'].includes(data?.error)
+          ? data.error : 'session_server_unavailable';
+      }
+      throw error;
+    }
     const data=await response.json();
     if(!isCurrent())throw new Error('session_changed');
     if(!data.ok)throw new Error('session_check_unavailable');

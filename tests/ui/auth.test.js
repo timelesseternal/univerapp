@@ -273,6 +273,23 @@ test('parallel upstream failures share one real renewal even when the app cookie
   assert.equal(env.storage.get('signed_out'),undefined);
 });
 
+test('the renewal cooldown avoids additional login attempts while preserving the account',async()=>{
+  const env=setup();let renewals=0,now=Date.now();
+  env.ctx.Date=class extends Date {static now(){return now;}};
+  const limit=Object.assign(new Error('session_check_unavailable'),{code:'login_rate_limit',retryAfter:120});
+  env.ctx.window.unilinkDeviceSession={restore:async()=>{renewals++;throw limit;}};
+  env.ctx.fetch=async()=>({ok:false,status:401});
+  for(const elapsed of [0,119000]){
+    now+=elapsed;
+    await assert.rejects(env.ctx.platonusFetch('/api/schedule'),{code:'login_rate_limit'});
+  }
+  assert.equal(renewals,1);
+  assert.equal(env.read('platonusSession'),'old');
+  now+=1000;
+  await assert.rejects(env.ctx.platonusFetch('/api/schedule'),{code:'login_rate_limit'});
+  assert.equal(renewals,2);
+});
+
 test('an in-flight cookie check cannot substitute for a requested upstream renewal',async()=>{
   const env=setup();let finish,renewals=0;
   env.ctx.fetch=()=>new Promise(resolve=>{finish=resolve;});

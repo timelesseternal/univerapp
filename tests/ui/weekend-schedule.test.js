@@ -8,7 +8,7 @@ function setup(day,lessons=[]){
   class Evening extends Date {constructor(){super('2026-11-21T20:00:00+05:00');}getHours(){return 20;}getMinutes(){return 0;}getSeconds(){return 0;}}
   const ctx=vm.createContext({Date:Evening,window:{},document:{getElementById:()=>container},
     SCHEDULE:{[day]:lessons},LESSON_TIMES:{1:{start:'09:00',end:'10:45'}},
-    selectedDay:day,realTodayName:day,offlineStudyMode:false,platonusSession:true,scheduleLoadFailed:false,
+    selectedDay:day,realTodayName:day,offlineStudyMode:false,platonusSession:true,scheduleLoadFailed:false,scheduleLoadError:null,
     browsedWeekInfo:{studyYear:2026,term:1,week:12},lastRenderedScreenKey:'',
     isViewingTrueCurrentWeek:()=>true,escapeHtml:value=>String(value),
     getShortDayName:day=>day,timeToMins:time=>{const [h,m]=time.split(':').map(Number);return h*60+m;},
@@ -49,8 +49,10 @@ test('schedule failure preserves saved lessons and does not claim an unloaded da
   assert.match(container.innerHTML,/Сохранённая пара/);
   ctx.browsedWeekInfo=null;
   ctx.SCHEDULE={};
+  ctx.scheduleLoadError={code:'login_rate_limit'};
   ctx.renderSchedule(false);
   assert.match(container.innerHTML,/Не удалось загрузить расписание/);
+  assert.match(container.innerHTML,/лимит восстановления входа/);
   assert.doesNotMatch(container.innerHTML,/без пар/);
 });
 
