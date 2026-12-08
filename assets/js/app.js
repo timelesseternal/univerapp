@@ -310,9 +310,8 @@ if ('serviceWorker' in navigator) {
       resolvedWeek = (data.selectedWeek !== undefined && data.selectedWeek !== null) ? data.selectedWeek : data.defaultSelectedWeek;
       resolvedTerm = (data.selectedTerm !== undefined && data.selectedTerm !== null) ? data.selectedTerm : data.defaultSelectedTerm;
     } else {
-      resolvedWeek = (data.defaultSelectedWeek !== undefined && data.defaultSelectedWeek !== null)
-        ? data.defaultSelectedWeek
-        : ((data.activeWeekNumber !== undefined && data.activeWeekNumber !== null) ? data.activeWeekNumber : data.selectedWeek);
+      resolvedWeek = [data.defaultSelectedWeek, data.activeWeekNumber, data.selectedWeek]
+        .find(value => Number.isSafeInteger(Number(value)) && Number(value) > 0 && Number(value) <= 60);
       resolvedTerm = (data.defaultSelectedTerm !== undefined && data.defaultSelectedTerm !== null)
         ? data.defaultSelectedTerm
         : ((data.activeTermNumber !== undefined && data.activeTermNumber !== null) ? data.activeTermNumber : data.selectedTerm);
@@ -321,7 +320,7 @@ if ('serviceWorker' in navigator) {
     // Строка "5" + 1 в JS даёт "51", а не 6 — поэтому всё приводим к числам.
     const toNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : v; };
     let weekInfo = {
-      studyYear: toNum(data.selectedStudyYear),
+      studyYear: toNum(hadExplicitOverride ? data.selectedStudyYear : data.defaultSelectedStudyYear ?? data.selectedStudyYear),
       term: toNum(resolvedTerm),
       week: toNum(resolvedWeek),
     };
@@ -333,6 +332,11 @@ if ('serviceWorker' in navigator) {
         term: toNum(requested.term),
         week: toNum(requested.week),
       };
+    }
+    if (!Number.isSafeInteger(weekInfo.studyYear) || weekInfo.studyYear < 1900 || weekInfo.studyYear > 2200
+      || !Number.isSafeInteger(weekInfo.term) || weekInfo.term < 0 || weekInfo.term > 12
+      || !Number.isSafeInteger(weekInfo.week) || weekInfo.week < 1 || weekInfo.week > 60) {
+      throw new Error('schedule_period_unavailable');
     }
 
     return { schedule, lessonTimes, weekInfo };
@@ -454,20 +458,19 @@ if ('serviceWorker' in navigator) {
     const meta = cache.meta;
 
     if (meta.student) platonusStudent = meta.student;
-    if (meta.scheduleWeekInfo) liveScheduleWeekInfo = meta.scheduleWeekInfo;
-    if (meta.browsedWeekInfo) browsedWeekInfo = meta.browsedWeekInfo;
-    if (meta.trueCurrentWeekInfo) trueCurrentWeekInfo = meta.trueCurrentWeekInfo;
 
     if (cache.journal !== undefined) liveJournalData = cache.journal;
     if (cache.umkd !== undefined) liveUmkdData = cache.umkd;
 
-    if (cache.scheduleEntry && browsedWeekInfo) {
-      SCHEDULE = cache.scheduleEntry.schedule;
-      LESSON_TIMES = cache.scheduleEntry.lessonTimes;
+    const savedWeek = cache.scheduleEntry || cache.trueCurrentEntry;
+    if (savedWeek) {
+      applyWeekCacheEntry(savedWeek);
       const key = weekCacheKey(browsedWeekInfo.studyYear, browsedWeekInfo.term, browsedWeekInfo.week);
-      weekScheduleCache[key] = cache.scheduleEntry;
+      weekScheduleCache[key] = savedWeek;
     }
-    if (cache.trueCurrentEntry && trueCurrentWeekInfo) {
+    if (meta.scheduleWeekInfo) liveScheduleWeekInfo = meta.scheduleWeekInfo;
+    if (cache.trueCurrentEntry) {
+      trueCurrentWeekInfo = normWeekInfo(cache.trueCurrentEntry.weekInfo);
       trueCurrentSchedule = cache.trueCurrentEntry.schedule;
       trueCurrentLessonTimes = cache.trueCurrentEntry.lessonTimes;
       const key = weekCacheKey(trueCurrentWeekInfo.studyYear, trueCurrentWeekInfo.term, trueCurrentWeekInfo.week);
@@ -1337,7 +1340,7 @@ if ('serviceWorker' in navigator) {
       } catch (err) {
         if (generation !== authGeneration) return;
         console.error('Failed to load/parse schedule', err);
-        if (!browsedWeekInfo) scheduleLoadFailed = true;
+        scheduleLoadFailed = true;
       }
 
       detectToday();
@@ -2128,8 +2131,9 @@ if ('serviceWorker' in navigator) {
     // (trueCurrentSchedule), а не по той, что сейчас просматривается
     // стрелками — иначе бейдж наврёт, если пользователь ушёл смотреть
     // другую неделю.
-    if (!trueCurrentWeekInfo && platonusSession) {
-      badgeEl.innerHTML = scheduleLoadFailed ? '<span class="live-dot"></span><span>расписание недоступно</span>' : loadingHtml('Расписание загружается', true);
+    if (scheduleLoadFailed || !trueCurrentWeekInfo && platonusSession) {
+      const status = browsedWeekInfo ? 'Сохранённое расписание' : 'Расписание недоступно';
+      badgeEl.innerHTML = scheduleLoadFailed ? `<span class="live-dot"></span><span>${status}</span>` : loadingHtml('Расписание загружается', true);
       badgeEl.classList.remove('pulse-live');
       return;
     }
@@ -2345,7 +2349,7 @@ if ('serviceWorker' in navigator) {
       swapContent(container, `
         <div class="notice-panel">
           <div class="notice-title">Не удалось загрузить расписание</div>
-          <div class="notice-hint"><button class="back-link" data-action="retryLiveLoad()">Повторить</button></div>
+          <div class="notice-hint">Не удалось получить данные из Platonus. <button class="back-link" data-action="retryLiveLoad()">Повторить</button></div>
         </div>
       `, animate);
       return;
@@ -2358,7 +2362,7 @@ if ('serviceWorker' in navigator) {
       .sort((a, b) => parseInt(a.пара, 10) - parseInt(b.пара, 10));
 
     const weekKey = browsedWeekInfo ? `${browsedWeekInfo.studyYear}-${browsedWeekInfo.term}-${browsedWeekInfo.week}` : 'no-week';
-    const isViewingLiveToday = isViewingTrueCurrentWeek() && selectedDay === realTodayName;
+    const isViewingLiveToday = !scheduleLoadFailed && isViewingTrueCurrentWeek() && selectedDay === realTodayName;
 
     if (lessons.length === 0) {
       const screenKey = `${selectedDay}|${weekKey}|off`;

@@ -43,8 +43,7 @@ function hasAnyLesson(data) {
 }
 
 // A JSON object alone is not proof of a successfully loaded (possibly empty) week.
-function parseSchedule(rawText) {
-  const data = JSON.parse(rawText);
+function validateSchedule(data) {
   const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   if (!record(data) || !record(data.timetable) || !record(data.timetable.days)) throw new Error('invalid_schedule');
   if (data.lessonHours !== undefined && !Array.isArray(data.lessonHours)) throw new Error('invalid_schedule');
@@ -69,12 +68,10 @@ function parseSchedule(rawText) {
   return data;
 }
 
-// Строгая проверка "значение реально пришло от Platonus", а не "значение
-// истинно" — week (и, теоретически, term) может легально быть 0, а
-// `0 && x` в JS ложно, из-за чего валидная неделя 0 раньше принималась за
-// отсутствие метаданных.
-function isDefinedNumber(value) {
-  return Number.isFinite(value) && Number.isInteger(value) && value >= 0;
+function matchesRequestedPeriod(data, requested) {
+  return [['selectedStudyYear', 'studyYear'], ['selectedTerm', 'term'], ['selectedWeek', 'week']]
+    .every(([selected, key]) => requested[key] === undefined || data[selected] == null
+      || queryInteger(data[selected], 0) && Number(data[selected]) === requested[key]);
 }
 
 export default async function handler(req, res) {
@@ -101,9 +98,9 @@ export default async function handler(req, res) {
   }
 
   const explicitOverrides = {};
-  if (year) explicitOverrides.studyYear = Number(year);
-  if (term) explicitOverrides.term = Number(term);
-  if (week) explicitOverrides.week = Number(week);
+  if (year !== undefined) explicitOverrides.studyYear = Number(year);
+  if (term !== undefined) explicitOverrides.term = Number(term);
+  if (week !== undefined) explicitOverrides.week = Number(week);
   const hadExplicitParams = Object.keys(explicitOverrides).length > 0;
 
   let first;
@@ -126,31 +123,30 @@ export default async function handler(req, res) {
     return;
   }
 
-  let firstData;
+  let firstData, scheduleValid = false;
   try {
-    firstData = parseSchedule(first.rawText);
-  } catch (err) {
-    res.status(502).json({ error: 'platonus_bad_json' });
-    return;
-  }
+    firstData = JSON.parse(first.rawText);
+    validateSchedule(firstData);
+    scheduleValid = true;
+  } catch { /* A reply can contain period metadata without a usable timetable. */ }
 
   // Если фронт не задавал точные год/семестр/неделю сам, и в первом ответе
   // пар не нашлось — пробуем ещё раз, уже явно указав то, что Platonus сам
   // считает текущим (selectedStudyYear/selectedTerm/selectedWeek).
-  if (!hadExplicitParams && !hasAnyLesson(firstData)) {
-    const rawSelectedWeek = firstData.selectedWeek ?? firstData.defaultSelectedWeek;
+  if (!hadExplicitParams && (!scheduleValid || !hasAnyLesson(firstData))) {
+    const rawSelectedWeek = firstData?.defaultSelectedWeek ?? firstData?.activeWeekNumber ?? firstData?.selectedWeek;
+    const studyYear = firstData?.defaultSelectedStudyYear ?? firstData?.selectedStudyYear;
+    const term = firstData?.defaultSelectedTerm ?? firstData?.activeTermNumber ?? firstData?.selectedTerm;
     const retryOverrides = {
-      studyYear: firstData.selectedStudyYear ?? firstData.defaultSelectedStudyYear,
-      term: firstData.selectedTerm ?? firstData.defaultSelectedTerm,
+      studyYear: Number(studyYear),
+      term: Number(term),
       // Platonus иногда присылает week: 0, хотя реальная нумерация недель
       // у него с 1 — такой недели просто не существует, и запрос с ней
       // тоже возвращает пустые пары. Подстраховываемся: 0 трактуем как 1.
-      week: isDefinedNumber(rawSelectedWeek) ? Math.max(1, rawSelectedWeek) : rawSelectedWeek,
+      week: Math.max(1, Number(rawSelectedWeek)),
     };
     const hasRetryValues =
-      isDefinedNumber(retryOverrides.studyYear) &&
-      isDefinedNumber(retryOverrides.term) &&
-      isDefinedNumber(retryOverrides.week);
+      queryInteger(studyYear, 1900, 2200) && queryInteger(term, 0, 12) && queryInteger(rawSelectedWeek, 0, 60);
 
     if (hasRetryValues) {
       let second;
@@ -171,17 +167,24 @@ export default async function handler(req, res) {
       }
       let secondData;
       try {
-        secondData = parseSchedule(second.rawText);
-      }
-      catch {
+        secondData = validateSchedule(JSON.parse(second.rawText));
+      } catch {
         res.status(502).json({ error: 'platonus_bad_json' });
         return;
       }
+      if (!matchesRequestedPeriod(secondData, retryOverrides)) {
+        res.status(502).json({ error: 'platonus_schedule_period_mismatch' });
+        return;
+      }
+      secondData.selectedStudyYear ??= retryOverrides.studyYear;
+      secondData.selectedTerm ??= retryOverrides.term;
+      secondData.selectedWeek ??= retryOverrides.week;
       secondData._debug = { retried: true, retryOverrides, rawSelectedWeek, secondHasLessons: hasAnyLesson(secondData) };
       res.status(200).json(secondData);
       return;
     }
 
+    if (!scheduleValid) { res.status(502).json({ error: 'platonus_bad_json' }); return; }
     firstData._debug = {
       retried: false,
       reasonNotRetried: 'no_metadata_values',
@@ -192,6 +195,11 @@ export default async function handler(req, res) {
       },
     };
   } else {
+    if (!scheduleValid) { res.status(502).json({ error: 'platonus_bad_json' }); return; }
+    if (!matchesRequestedPeriod(firstData, explicitOverrides)) {
+      res.status(502).json({ error: 'platonus_schedule_period_mismatch' });
+      return;
+    }
     firstData._debug = {
       retried: false,
       reasonNotRetried: hadExplicitParams ? 'explicit_params_provided' : 'first_call_had_lessons',

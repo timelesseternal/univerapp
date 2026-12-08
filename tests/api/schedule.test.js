@@ -90,3 +90,29 @@ test('a successful empty retry is confirmed and week zero requests week one', as
   assert.equal(calls.length, 2); assert.equal(calls[1].week, 1);
   assert.equal(res.code, 200); assert.equal(res.body._debug.retried, true);
 });
+
+test('partial default response can recover using the reported active period', async t => {
+  const requests = [];
+  const data = { ...emptyWeek(), timetable: { days: { 2: { lessons: { 1: { lessons: [{ number: 1, subjectName: 'Математика' }] } } } } } };
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    requests.push(JSON.parse(options.body));
+    const payload = requests.length === 1
+      ? { selectedStudyYear: '2026', selectedTerm: '1', selectedWeek: '1', defaultSelectedWeek: '7' }
+      : data;
+    return { status: 200, text: async () => JSON.stringify(payload) };
+  });
+  const res = response();
+  await handler({ headers: sessionHeaders(session), query: { studentID: '7' } }, res);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].week, 7);
+  assert.equal(res.code, 200);
+  assert.deepEqual(res.body.timetable, data.timetable);
+});
+
+test('an empty response for a different week is rejected', async t => {
+  t.mock.method(globalThis, 'fetch', async () => ({ status: 200, text: async () => JSON.stringify(emptyWeek()) }));
+  const res = response();
+  await handler({ headers: sessionHeaders(session), query: { studentID: '7', week: '8' } }, res);
+  assert.equal(res.code, 502);
+  assert.equal(res.body.error, 'platonus_schedule_period_mismatch');
+});

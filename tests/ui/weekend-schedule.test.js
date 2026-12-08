@@ -8,7 +8,7 @@ function setup(day,lessons=[]){
   class Evening extends Date {constructor(){super('2026-11-21T20:00:00+05:00');}getHours(){return 20;}getMinutes(){return 0;}getSeconds(){return 0;}}
   const ctx=vm.createContext({Date:Evening,window:{},document:{getElementById:()=>container},
     SCHEDULE:{[day]:lessons},LESSON_TIMES:{1:{start:'09:00',end:'10:45'}},
-    selectedDay:day,realTodayName:day,offlineStudyMode:false,platonusSession:true,
+    selectedDay:day,realTodayName:day,offlineStudyMode:false,platonusSession:true,scheduleLoadFailed:false,
     browsedWeekInfo:{studyYear:2026,term:1,week:12},lastRenderedScreenKey:'',
     isViewingTrueCurrentWeek:()=>true,escapeHtml:value=>String(value),
     getShortDayName:day=>day,timeToMins:time=>{const [h,m]=time.split(':').map(Number);return h*60+m;},
@@ -40,6 +40,18 @@ test('Saturday can suggest a real Sunday lesson',()=>{
   ctx.SCHEDULE.Воскресенье=[{пара:'1',sub:'Воскресный предмет'}];
   ctx.renderSchedule(false);
   assert.match(container.innerHTML,/Воскресный предмет/);
+});
+
+test('schedule failure preserves saved lessons and does not claim an unloaded day is free',()=>{
+  const {ctx,container}=setup('Воскресенье',[{пара:'1',sub:'Сохранённая пара'}]);
+  ctx.scheduleLoadFailed=true;
+  ctx.renderSchedule(false);
+  assert.match(container.innerHTML,/Сохранённая пара/);
+  ctx.browsedWeekInfo=null;
+  ctx.SCHEDULE={};
+  ctx.renderSchedule(false);
+  assert.match(container.innerHTML,/Не удалось загрузить расписание/);
+  assert.doesNotMatch(container.innerHTML,/без пар/);
 });
 
 test('Sunday selection clears the previous today marker',()=>{
