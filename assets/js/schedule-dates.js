@@ -1,6 +1,7 @@
 /* Week dates come from this student's academic calendar, never the device week. */
 (() => {
   const requests = new Map();
+  const starts = new Map();
   let revision = 0;
   const buttons = ['ПН','ВТ','СР','ЧТ','ПТ','СБ','ВС'];
   const iso = date => date.toISOString().slice(0,10);
@@ -33,8 +34,13 @@
       const periods=data.gradingPeriods?.filter(item=>Number(item.studyYear)===Number(weekInfo.studyYear)&&Number(item.term)===Number(weekInfo.term));
       return periods?.length===1?periods[0].periods?.[0]?.start:null;
     }));
-    try{const start=await requests.get(key);if(!start){requests.delete(key);return;}if(run===revision)paint(dates(start,weekInfo.week));}
+    const request = requests.get(key);
+    try{const start=await request;if(requests.get(key)!==request)return;if(!start){requests.delete(key);return;}starts.set(key,start);if(run===revision)paint(dates(start,weekInfo.week));}
     catch{requests.delete(key);}
   }
-  window.unilinkScheduleDates={render,dates,reset(){revision++;requests.clear();paint(null);}};
+  function forStudent(student, weekInfo) {
+    if (!student?.studentID || !weekInfo) return null;
+    return dates(starts.get(`${student.studentID}:${weekInfo.studyYear}:${weekInfo.term}`), weekInfo.week);
+  }
+  window.unilinkScheduleDates={render,dates,forStudent,reset(){revision++;requests.clear();starts.clear();paint(null);}};
 })();

@@ -342,7 +342,7 @@ if ('serviceWorker' in navigator) {
       throw new Error('schedule_period_unavailable');
     }
 
-    return { schedule, lessonTimes, weekInfo };
+    return { schedule, lessonTimes, weekInfo, semesterStart: data.startSemesterPeriod, semesterEnd: data.finishSemesterPeriod };
   }
 
   // One request per account/week, shared by navigation and background warming.
@@ -2052,14 +2052,23 @@ if ('serviceWorker' in navigator) {
   }
 
   const DAY_NAMES_BY_INDEX = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
-  const timetableClock = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Almaty', weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-  });
 
   function timetableNow(now = new Date()) {
-    const parts = Object.fromEntries(timetableClock.formatToParts(now).map(({ type, value }) => [type, value]));
-    const dayIndex = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday);
-    return { day: DAY_NAMES_BY_INDEX[dayIndex], minutes: Number(parts.hour) * 60 + Number(parts.minute) + Number(parts.second) / 60 };
+    const date = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())).toISOString().slice(0, 10);
+    return { date, dayIndex: now.getDay(), day: DAY_NAMES_BY_INDEX[now.getDay()],
+      minutes: now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60 };
+  }
+
+  function visibleWeekMatchesToday(now) {
+    if (!browsedWeekInfo) return false;
+    const { studyYear, term, week } = browsedWeekInfo;
+    const entry = weekScheduleCache[weekCacheKey(studyYear, term, week)];
+    const calendar = window.unilinkScheduleDates;
+    const dates = (entry?.semesterStart && calendar?.dates(entry.semesterStart, week))
+      || calendar?.forStudent(platonusStudent, browsedWeekInfo);
+    if (!dates) return !scheduleLoadFailed && isViewingTrueCurrentWeek();
+    return dates[(now.dayIndex + 6) % 7].toISOString().slice(0, 10) === now.date
+      && (!entry?.semesterEnd || now.date <= entry.semesterEnd) && (!entry?.semesterStart || now.date >= entry.semesterStart);
   }
 
   function detectToday(resetSelected = false) {
@@ -2217,7 +2226,8 @@ if ('serviceWorker' in navigator) {
     const badgeEl = document.getElementById('liveLessonBadge');
     const todayBtn = document.getElementById('todayBtn');
 
-    const viewingTrueCurrent = isViewingTrueCurrentWeek();
+    const now = timetableNow();
+    const viewingTrueCurrent = visibleWeekMatchesToday(now);
     const isTodaySelected = selectedDay === realTodayName && viewingTrueCurrent;
     todayBtn.style.display = isTodaySelected ? 'none' : 'flex';
 
@@ -2227,7 +2237,7 @@ if ('serviceWorker' in navigator) {
     // (trueCurrentSchedule), а не по той, что сейчас просматривается
     // стрелками — иначе бейдж наврёт, если пользователь ушёл смотреть
     // другую неделю.
-    if (scheduleLoadFailed || !trueCurrentWeekInfo && platonusSession) {
+    if (!viewingTrueCurrent && (scheduleLoadFailed || !trueCurrentWeekInfo && platonusSession)) {
       const status = browsedWeekInfo ? 'Сохранённое расписание' : 'Расписание недоступно';
       badgeEl.innerHTML = scheduleLoadFailed ? `<span class="live-dot"></span><span>${status}</span>` : loadingHtml('Расписание загружается', true);
       badgeEl.classList.remove('pulse-live');
@@ -2236,7 +2246,7 @@ if ('serviceWorker' in navigator) {
 
     // Когда открыта текущая неделя, плашка считается по ТЕМ ЖЕ данным, что и список
     // пар ниже (иначе они могут разойтись). На другой неделе берём снимок текущей.
-    const liveSrc = isViewingTrueCurrentWeek()
+    const liveSrc = viewingTrueCurrent
       ? { schedule: SCHEDULE, times: LESSON_TIMES }
       : { schedule: trueCurrentSchedule, times: trueCurrentLessonTimes };
     const timeOf = (para) => liveSrc.times[para] || LESSON_TIMES[para];
@@ -2248,7 +2258,7 @@ if ('serviceWorker' in navigator) {
       return;
     }
 
-    const currentMins = timetableNow().minutes;
+    const currentMins = now.minutes;
 
     let currentParaNum = null;
     let nextParaInfo = null;
@@ -2271,7 +2281,7 @@ if ('serviceWorker' in navigator) {
       const t = timeOf(currentParaNum);
       const endMins = timeToMins(t.end);
       const leftMins = Math.ceil(endMins - currentMins);
-      badgeEl.innerHTML = `<span class="live-dot"></span><span>идёт пара №${currentParaNum} — ещё ${leftMins} мин</span>`;
+      badgeEl.innerHTML = `<span class="live-dot"></span><span>${scheduleLoadFailed ? 'По сохранённому расписанию: ' : ''}идёт пара №${currentParaNum} — ещё ${leftMins} мин</span>`;
     } else if (nextParaInfo) {
       badgeEl.innerHTML = `<span class="live-dot"></span><span>далее — пара №${nextParaInfo.num} в ${nextParaInfo.start}</span>`;
     } else {
@@ -2465,7 +2475,8 @@ if ('serviceWorker' in navigator) {
       .sort((a, b) => parseInt(a.пара, 10) - parseInt(b.пара, 10));
 
     const weekKey = browsedWeekInfo ? `${browsedWeekInfo.studyYear}-${browsedWeekInfo.term}-${browsedWeekInfo.week}` : 'no-week';
-    const isViewingLiveToday = !scheduleLoadFailed && isViewingTrueCurrentWeek() && selectedDay === realTodayName;
+    const now = timetableNow();
+    const isViewingLiveToday = selectedDay === now.day && visibleWeekMatchesToday(now);
 
     if (lessons.length === 0) {
       const screenKey = `${selectedDay}|${weekKey}|off`;
@@ -2479,7 +2490,7 @@ if ('serviceWorker' in navigator) {
     const animateCardsEntrance = screenKey !== lastRenderedScreenKey;
     lastRenderedScreenKey = screenKey;
 
-    const currentMins = timetableNow().minutes;
+    const currentMins = now.minutes;
     let activeParaNow = null;
     let progressPercent = 0;
 
@@ -2998,12 +3009,11 @@ if ('serviceWorker' in navigator) {
       if (document.hidden || !platonusSession) return;
       detectToday();
       updateStatusBarAndLive();
-      if (currentSection === 'schedule' && isViewingTrueCurrentWeek() && selectedDay === realTodayName && dayHasClasses(realTodayName)) {
+      if (currentSection === 'schedule' && browsedWeekInfo && dayHasClasses(selectedDay)) {
         renderSchedule(false);
       }
     };
     setInterval(refreshLiveUI, 15000);
-    document.addEventListener('visibilitychange', refreshLiveUI);
     setInterval(refreshVisibleAcademicData, 15000);
     document.addEventListener('visibilitychange', refreshVisibleAcademicData);
     document.addEventListener('visibilitychange', refreshLiveUI);

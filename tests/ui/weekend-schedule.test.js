@@ -10,6 +10,7 @@ function setup(day,lessons=[]){
     SCHEDULE:{[day]:lessons},LESSON_TIMES:{1:{start:'09:00',end:'10:45'}},
     selectedDay:day,realTodayName:day,offlineStudyMode:false,platonusSession:true,scheduleLoadFailed:false,scheduleLoadError:null,
     browsedWeekInfo:{studyYear:2026,term:1,week:12},lastRenderedScreenKey:'',
+    weekScheduleCache:{},weekCacheKey:()=> 'test-week',
     isViewingTrueCurrentWeek:()=>true,escapeHtml:value=>String(value),
     getShortDayName:day=>day,timeToMins:time=>{const [h,m]=time.split(':').map(Number);return h*60+m;},
     swapContent:(node,html)=>{node.innerHTML=html;},fillDayOffWeather(){}});
@@ -45,14 +46,37 @@ test('Saturday can suggest a real Sunday lesson',()=>{
 
 test('only a running lesson on the current week has the side glow',()=>{
   const {ctx,container}=setup('Суббота',[{пара:'1',sub:'Текущая пара'}]);
-  ctx.Date=class extends Date { constructor(){super('2026-11-21T05:00:00Z');} getHours(){return 5;} };
+  ctx.Date=class extends Date { constructor(){super(2026,10,21,10,0);} };
   ctx.renderSchedule(false);
   assert.match(container.innerHTML,/lesson-live-aura/);
   assert.match(container.innerHTML,/lesson-progress-bar/);
-  ctx.Date=class extends Date { constructor(){super('2026-11-21T05:45:00Z');} getHours(){return 5;} };
+  ctx.Date=class extends Date { constructor(){super(2026,10,21,10,45);} };
   ctx.renderSchedule(false);
   assert.doesNotMatch(container.innerHTML,/lesson-live-aura/);
   assert.match(container.innerHTML,/Текущая пара/);
+});
+
+test('a saved Platonus week can glow after a failed refresh only on the matching device date',()=>{
+  const {ctx,container}=setup('Среда');
+  const datesSource=readFileSync(new URL('../../assets/js/schedule-dates.js',import.meta.url),'utf8');
+  vm.runInContext(datesSource,ctx);
+  vm.runInContext(source.slice(source.indexOf('  const PLT_DAY_NAMES'),source.indexOf('  function orderGradeMetrics(')),ctx);
+  vm.runInContext(source.slice(source.indexOf('  function buildScheduleEntryFromPlatonus('),source.indexOf('  // One request per account/week')),ctx);
+  const entry=ctx.buildScheduleEntryFromPlatonus({selectedStudyYear:2026,selectedTerm:1,selectedWeek:15,
+    startSemesterPeriod:'2026-09-01',finishSemesterPeriod:'2026-12-12',
+    lessonHours:[{number:37,displayNumber:2,start:'10:55:00',finish:'12:40:00'}],
+    timetable:{days:{3:{lessons:{37:{lessons:[{number:37,subjectName:'Текущая пара'}]}}}}}},true);
+  ctx.browsedWeekInfo=entry.weekInfo;ctx.weekScheduleCache['test-week']=entry;
+  ctx.SCHEDULE=entry.schedule;ctx.LESSON_TIMES=entry.lessonTimes;ctx.scheduleLoadFailed=true;
+  ctx.isViewingTrueCurrentWeek=()=>false;
+  ctx.Date=Date;
+  const realClock=ctx.timetableNow;
+  ctx.timetableNow=()=>realClock(new Date(2026,11,9,11,30));
+  ctx.renderSchedule(false);
+  assert.match(container.innerHTML,/lesson-live-aura/);
+  ctx.timetableNow=()=>realClock(new Date(2026,11,16,11,30));
+  ctx.renderSchedule(false);
+  assert.doesNotMatch(container.innerHTML,/lesson-live-aura/);
 });
 
 test('schedule failure preserves saved lessons and does not claim an unloaded day is free',()=>{
@@ -71,7 +95,7 @@ test('schedule failure preserves saved lessons and does not claim an unloaded da
 
 test('Sunday selection clears the previous today marker',()=>{
   const marked=new Set(['СБ']);
-  const ctx=vm.createContext({Date:class extends Date {constructor(){super('2026-11-21T20:00:00Z');}getDay(){return 6;}},selectedDay:'Суббота',realTodayName:'Суббота',
+  const ctx=vm.createContext({Date:class extends Date {constructor(...args){super(...(args.length ? args : [2026,10,22,1,0]));}},selectedDay:'Суббота',realTodayName:'Суббота',
     getShortDayName:()=> 'ВС',document:{querySelectorAll:()=>[{classList:{remove:()=>marked.delete('СБ')}}],
       getElementById:id=>({classList:{add:()=>marked.add(id.slice(4))}})}});
   vm.runInContext(source.slice(source.indexOf('  const DAY_NAMES_BY_INDEX'),source.indexOf('  function getShortDayName(')),ctx);
