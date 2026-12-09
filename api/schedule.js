@@ -6,13 +6,12 @@
 // структуру (дни/часы), но с пустыми списками пар — судя по всему, он
 // выбирает какую-то неделю по умолчанию, которая не совпадает с реальной
 // активной неделей. Поэтому: если параметры не пришли явно от фронта,
-// сначала спрашиваем без них (получаем метаданные — какую неделю Platonus
-// сам считает текущей: selectedStudyYear/selectedTerm/selectedWeek), а
-// затем повторяем запрос уже с этими значениями явно.
+// используем initial/0 для текущего студента. Если ответ не подтверждает
+// расписание текущей недели, повторяем запрос с явным периодом.
 import { getSessionFromRequest, buildPlatonusHeaders } from './_lib/platonus.js';
 import { allowGet, queryInteger } from './_lib/request.js';
 
-async function fetchPlatonusSchedule(studentID, session, overrides) {
+async function fetchPlatonusSchedule(studentID, session, overrides, initial = false) {
   const body = {
     studentTypeID: 1,
     statusID: 1,
@@ -20,8 +19,9 @@ async function fetchPlatonusSchedule(studentID, session, overrides) {
     ...overrides,
   };
 
+  const resource = initial ? 'initial/0' : `calculate/${encodeURIComponent(studentID)}`;
   const r = await fetch(
-    `https://platonus.kstu.kz/rest/schedule/userSchedule/student/calculate/${encodeURIComponent(studentID)}/ru`,
+    `https://platonus.kstu.kz/rest/schedule/userSchedule/student/${resource}/ru`,
     {
       method: 'POST',
       headers: buildPlatonusHeaders(session),
@@ -105,13 +105,13 @@ export default async function handler(req, res) {
 
   let first;
   try {
-    first = await fetchPlatonusSchedule(studentID, session, explicitOverrides);
+    first = await fetchPlatonusSchedule(studentID, session, explicitOverrides, !hadExplicitParams);
   } catch (err) {
     res.status(502).json({ error: 'platonus_unreachable' });
     return;
   }
 
-  if (first.status === 401 || first.status === 403) {
+  if (first.status === 401) {
     res.status(401).json({ error: 'session_expired' });
     return;
   }
@@ -157,7 +157,7 @@ export default async function handler(req, res) {
         res.status(502).json({ error: 'platonus_unreachable' });
         return;
       }
-      if (second.status === 401 || second.status === 403) {
+      if (second.status === 401) {
         res.status(401).json({ error: 'session_expired' });
         return;
       }
@@ -184,16 +184,8 @@ export default async function handler(req, res) {
       return;
     }
 
-    if (!scheduleValid) { res.status(502).json({ error: 'platonus_bad_json' }); return; }
-    firstData._debug = {
-      retried: false,
-      reasonNotRetried: 'no_metadata_values',
-      metaSelected: {
-        studyYear: firstData.selectedStudyYear,
-        term: firstData.selectedTerm,
-        week: firstData.selectedWeek,
-      },
-    };
+    res.status(502).json({ error: scheduleValid ? 'platonus_schedule_period_unavailable' : 'platonus_bad_json' });
+    return;
   } else {
     if (!scheduleValid) { res.status(502).json({ error: 'platonus_bad_json' }); return; }
     if (!matchesRequestedPeriod(firstData, explicitOverrides)) {
