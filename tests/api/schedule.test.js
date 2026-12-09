@@ -20,15 +20,24 @@ test('a failed schedule retry is never returned as a confirmed empty week', asyn
       const res = response();
       await handler({ headers: { ...sessionHeaders(session) }, query: { studentID: 7 } }, res);
       assert.equal(calls.length, 2);
-      assert.deepEqual(calls[1], { studentTypeID: 1, statusID: 1, disciplineStudyLanguageIds: [1, 2, 3], studyYear: 2026, term: 1, week: 7 });
+      assert.deepEqual(calls[1], { studentTypeID: 1, statusID: 1, disciplineStudyLanguageIds: [1, 2, 3], streamType: 1, studyYear: 2026, term: 1, week: 7 });
       assert.equal(res.code, failure === 401 ? 401 : 502);
       assert.equal(res.body.error, failure === 401 ? 'session_expired'
         : failure === 'timeout' ? 'platonus_unreachable' : typeof failure === 'string' ? 'platonus_bad_json' : 'platonus_bad_status');
       assert.equal(res.body.timetable, undefined);
-      assert.equal(res.body.detail, undefined);
+      assert.equal(res.body.detail, typeof failure === 'number' && failure !== 401 ? 'schedule_calculate' : undefined);
       assert.match(res.headers['Cache-Control'], /no-store/);
     });
   }
+});
+
+test('a forbidden initial request reports the failing stage without triggering session renewal', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => ({ status: 403, text: async () => '' }));
+  const res = response();
+  await handler({ headers: sessionHeaders(session), query: { studentID: '7' } }, res);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(res.code, 502);
+  assert.deepEqual(res.body, { error: 'platonus_bad_status', platonusStatus: 403, detail: 'schedule_initial' });
 });
 
 test('an empty initial response for week 15 still requests the actual classes', async t => {
@@ -46,6 +55,7 @@ test('an empty initial response for week 15 still requests the actual classes', 
   assert.equal(calls.length, 2);
   assert.match(calls[0].url, /student\/initial\/0\/ru$/);
   assert.match(calls[1].url, /student\/calculate\/7\/ru$/);
+  assert.equal(calls[0].body.streamType, 1);
   assert.equal(calls[1].body.week, 15);
   assert.equal(res.code, 200);
   assert.deepEqual(res.body.timetable, timetable);

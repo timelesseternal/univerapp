@@ -1,7 +1,7 @@
 // GET /api/schedule?studentID=185082[&year=2026&term=1&week=2]   authentication: HttpOnly session cookie
 //
 // Platonus запрашивает расписание через POST с телом вида:
-//   { studentTypeID, studyYear, term, statusID, disciplineStudyLanguageIds, week }
+//   { studentTypeID, studyYear, term, statusID, disciplineStudyLanguageIds, streamType, week }
 // Без явных studyYear/term/week Platonus иногда возвращает "правильную"
 // структуру (дни/часы), но с пустыми списками пар — судя по всему, он
 // выбирает какую-то неделю по умолчанию, которая не совпадает с реальной
@@ -16,6 +16,7 @@ async function fetchPlatonusSchedule(studentID, session, overrides, initial = fa
     studentTypeID: 1,
     statusID: 1,
     disciplineStudyLanguageIds: [1, 2, 3],
+    streamType: 1,
     ...overrides,
   };
 
@@ -119,6 +120,7 @@ export default async function handler(req, res) {
     res.status(502).json({
       error: 'platonus_bad_status',
       platonusStatus: first.status,
+      detail: hadExplicitParams ? 'schedule_calculate' : 'schedule_initial',
     });
     return;
   }
@@ -162,7 +164,7 @@ export default async function handler(req, res) {
         return;
       }
       if (second.status < 200 || second.status >= 300) {
-        res.status(502).json({ error: 'platonus_bad_status', platonusStatus: second.status });
+        res.status(502).json({ error: 'platonus_bad_status', platonusStatus: second.status, detail: 'schedule_calculate' });
         return;
       }
       let secondData;

@@ -2431,11 +2431,13 @@ if ('serviceWorker' in navigator) {
     if (!browsedWeekInfo && platonusSession) {
       if (!scheduleLoadFailed) { swapContent(container, loadingHtml('Расписание загружается'), animate); return; }
       const code = scheduleLoadError?.code;
+      const forbidden = /^request_failed: platonus_bad_status \| 403 \| schedule_(initial|calculate)$/.exec(scheduleLoadError?.message || '');
       const hint = code === 'login_rate_limit' ? 'Достигнут лимит восстановления входа. Повтори через несколько минут.'
         : code === 'platonus_unreachable' ? 'Platonus не отвечает на запрос восстановления входа.'
         : code === 'platonus_bad_response' ? 'Platonus вернул неожиданный ответ при восстановлении входа.'
         : ['security_not_configured', 'session_server_unavailable'].includes(code) ? 'Сервер uniq. не смог восстановить вход.'
         : scheduleLoadError?.message === 'session_check_unavailable' ? 'Не удалось восстановить сессию Platonus.'
+        : forbidden ? `Platonus отклонил ${forbidden[1] === 'initial' ? 'запрос текущей недели' : 'запрос списка пар'} (403).`
         : 'Не удалось получить данные из Platonus.';
       swapContent(container, `
         <div class="notice-panel">
