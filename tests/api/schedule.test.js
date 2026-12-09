@@ -37,7 +37,22 @@ test('a forbidden initial request reports the failing stage without triggering s
   await handler({ headers: sessionHeaders(session), query: { studentID: '7' } }, res);
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal(res.code, 502);
-  assert.deepEqual(res.body, { error: 'platonus_bad_status', platonusStatus: 403, detail: 'schedule_initial' });
+  assert.deepEqual(res.body, { error: 'platonus_bad_status', platonusStatus: 403, detail: 'schedule_initial', upstreamResponse: 'empty' });
+});
+
+test('403 diagnostics classify responses without exposing body or headers', async t => {
+  for (const [body, headers, expected] of [
+    ['<html>private</html>', {}, 'html'],
+    ['<html>private</html>', {'cf-mitigated':'challenge'}, 'challenge'],
+    ['{"message":"Нет лицензии","code_modules":["private"]}', {}, 'module_license'],
+    ['{"message":"private"}', {}, 'json'],
+    ['private', {}, 'text'],
+  ]) {
+    t.mock.method(globalThis, 'fetch', async () => new Response(body, { status:403, headers }));
+    const res = response();
+    await handler({ headers:sessionHeaders(session), query:{studentID:'7',week:'15'} }, res);
+    assert.deepEqual(res.body, { error:'platonus_bad_status', platonusStatus:403, detail:'schedule_calculate', upstreamResponse:expected });
+  }
 });
 
 test('an empty initial response for week 15 still requests the actual classes', async t => {

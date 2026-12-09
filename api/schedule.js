@@ -32,7 +32,26 @@ async function fetchPlatonusSchedule(studentID, session, overrides, initial = fa
   );
 
   const rawText = await r.text();
-  return { status: r.status, rawText };
+  return { status: r.status, rawText, headers: r.headers };
+}
+
+function upstreamStatusError(reply, detail) {
+  const error = { error: 'platonus_bad_status', platonusStatus: reply.status, detail };
+  if (reply.status !== 403) return error;
+
+  // Report only fixed categories. The upstream body can contain private data.
+  const contentType = reply.headers?.get('content-type') || '';
+  const body = reply.rawText.trim();
+  if (reply.headers?.get('cf-mitigated') === 'challenge' || reply.headers?.get('x-vercel-mitigated') === 'challenge') {
+    return { ...error, upstreamResponse: 'challenge' };
+  }
+  try {
+    const data = JSON.parse(body);
+    const license = Array.isArray(data?.code_modules) && /лицензи/i.test(typeof data.message === 'string' ? data.message : '');
+    return { ...error, upstreamResponse: license ? 'module_license' : 'json' };
+  } catch { /* Some gateways return HTML or plain text. */ }
+  const upstreamResponse = !body ? 'empty' : /text\/html/i.test(contentType) || /^<(?:!doctype|html|head|body|title)/i.test(body) ? 'html' : 'text';
+  return { ...error, upstreamResponse };
 }
 
 function hasAnyLesson(data) {
@@ -117,11 +136,7 @@ export default async function handler(req, res) {
     return;
   }
   if (first.status < 200 || first.status >= 300) {
-    res.status(502).json({
-      error: 'platonus_bad_status',
-      platonusStatus: first.status,
-      detail: hadExplicitParams ? 'schedule_calculate' : 'schedule_initial',
-    });
+    res.status(502).json(upstreamStatusError(first, hadExplicitParams ? 'schedule_calculate' : 'schedule_initial'));
     return;
   }
 
@@ -164,7 +179,7 @@ export default async function handler(req, res) {
         return;
       }
       if (second.status < 200 || second.status >= 300) {
-        res.status(502).json({ error: 'platonus_bad_status', platonusStatus: second.status, detail: 'schedule_calculate' });
+        res.status(502).json(upstreamStatusError(second, 'schedule_calculate'));
         return;
       }
       let secondData;
