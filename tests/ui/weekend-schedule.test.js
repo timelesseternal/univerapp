@@ -14,6 +14,7 @@ function setup(day,lessons=[]){
     getShortDayName:day=>day,timeToMins:time=>{const [h,m]=time.split(':').map(Number);return h*60+m;},
     swapContent:(node,html)=>{node.innerHTML=html;},fillDayOffWeather(){}});
   vm.runInContext(source.slice(source.indexOf('  function dayHasClasses('),source.indexOf('  let currentSection')),ctx);
+  vm.runInContext(source.slice(source.indexOf('  const DAY_NAMES_BY_INDEX'),source.indexOf('  function getShortDayName(')),ctx);
   vm.runInContext(source.slice(source.indexOf('  function lessonParts('),source.indexOf('  function renderUmkdSubjects(')),ctx);
   return {ctx,container};
 }
@@ -44,11 +45,11 @@ test('Saturday can suggest a real Sunday lesson',()=>{
 
 test('only a running lesson on the current week has the side glow',()=>{
   const {ctx,container}=setup('Суббота',[{пара:'1',sub:'Текущая пара'}]);
-  ctx.Date=class extends Date { getHours(){return 10;} getMinutes(){return 0;} getSeconds(){return 0;} };
+  ctx.Date=class extends Date { constructor(){super('2026-11-21T05:00:00Z');} getHours(){return 5;} };
   ctx.renderSchedule(false);
   assert.match(container.innerHTML,/lesson-live-aura/);
   assert.match(container.innerHTML,/lesson-progress-bar/);
-  ctx.Date=class extends Date { getHours(){return 10;} getMinutes(){return 45;} getSeconds(){return 0;} };
+  ctx.Date=class extends Date { constructor(){super('2026-11-21T05:45:00Z');} getHours(){return 5;} };
   ctx.renderSchedule(false);
   assert.doesNotMatch(container.innerHTML,/lesson-live-aura/);
   assert.match(container.innerHTML,/Текущая пара/);
@@ -70,7 +71,7 @@ test('schedule failure preserves saved lessons and does not claim an unloaded da
 
 test('Sunday selection clears the previous today marker',()=>{
   const marked=new Set(['СБ']);
-  const ctx=vm.createContext({Date:class extends Date {getDay(){return 0;}},selectedDay:'Суббота',realTodayName:'Суббота',
+  const ctx=vm.createContext({Date:class extends Date {constructor(){super('2026-11-21T20:00:00Z');}getDay(){return 6;}},selectedDay:'Суббота',realTodayName:'Суббота',
     getShortDayName:()=> 'ВС',document:{querySelectorAll:()=>[{classList:{remove:()=>marked.delete('СБ')}}],
       getElementById:id=>({classList:{add:()=>marked.add(id.slice(4))}})}});
   vm.runInContext(source.slice(source.indexOf('  const DAY_NAMES_BY_INDEX'),source.indexOf('  function getShortDayName(')),ctx);

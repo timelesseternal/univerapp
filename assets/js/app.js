@@ -2052,9 +2052,18 @@ if ('serviceWorker' in navigator) {
   }
 
   const DAY_NAMES_BY_INDEX = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+  const timetableClock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Almaty', weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+
+  function timetableNow(now = new Date()) {
+    const parts = Object.fromEntries(timetableClock.formatToParts(now).map(({ type, value }) => [type, value]));
+    const dayIndex = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday);
+    return { day: DAY_NAMES_BY_INDEX[dayIndex], minutes: Number(parts.hour) * 60 + Number(parts.minute) + Number(parts.second) / 60 };
+  }
 
   function detectToday(resetSelected = false) {
-    realTodayName = DAY_NAMES_BY_INDEX[new Date().getDay()];
+    realTodayName = timetableNow().day;
     if (resetSelected) selectedDay = realTodayName;
 
     document.querySelectorAll('.day-btn.is-today').forEach(button => button.classList.remove('is-today'));
@@ -2239,8 +2248,7 @@ if ('serviceWorker' in navigator) {
       return;
     }
 
-    const now = new Date();
-    const currentMins = now.getHours() * 60 + now.getMinutes();
+    const currentMins = timetableNow().minutes;
 
     let currentParaNum = null;
     let nextParaInfo = null;
@@ -2262,7 +2270,7 @@ if ('serviceWorker' in navigator) {
     if (currentParaNum) {
       const t = timeOf(currentParaNum);
       const endMins = timeToMins(t.end);
-      const leftMins = endMins - currentMins;
+      const leftMins = Math.ceil(endMins - currentMins);
       badgeEl.innerHTML = `<span class="live-dot"></span><span>идёт пара №${currentParaNum} — ещё ${leftMins} мин</span>`;
     } else if (nextParaInfo) {
       badgeEl.innerHTML = `<span class="live-dot"></span><span>далее — пара №${nextParaInfo.num} в ${nextParaInfo.start}</span>`;
@@ -2471,8 +2479,7 @@ if ('serviceWorker' in navigator) {
     const animateCardsEntrance = screenKey !== lastRenderedScreenKey;
     lastRenderedScreenKey = screenKey;
 
-    const now = new Date();
-    const currentMins = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+    const currentMins = timetableNow().minutes;
     let activeParaNow = null;
     let progressPercent = 0;
 
@@ -2996,6 +3003,7 @@ if ('serviceWorker' in navigator) {
       }
     };
     setInterval(refreshLiveUI, 15000);
+    document.addEventListener('visibilitychange', refreshLiveUI);
     setInterval(refreshVisibleAcademicData, 15000);
     document.addEventListener('visibilitychange', refreshVisibleAcademicData);
     document.addEventListener('visibilitychange', refreshLiveUI);
