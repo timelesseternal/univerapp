@@ -185,13 +185,8 @@ if ('serviceWorker' in navigator) {
     return `${sid}-${studyYear}-${term}-${week}`;
   }
 
-  function typicalScheduleKey() {
-    return localCacheKey(`typical_schedule_${platonusStudent.studentID}`);
-  }
-
   function cacheWeekEntry(entry) {
     if (!entry || !entry.weekInfo) return;
-    if (entry.semesterStart && platonusStudent?.studentID) saveTypicalWeek(entry);
     entry.cachedAt = Date.now();
     window.unilinkStudy?.bind(platonusStudent, localCacheKey('academic'));
     window.unilinkStudy?.schedule(entry);
@@ -345,7 +340,7 @@ if ('serviceWorker' in navigator) {
       throw new Error('schedule_period_unavailable');
     }
 
-    return { schedule, lessonTimes, weekInfo, semesterStart: data.startSemesterPeriod, semesterEnd: data.finishSemesterPeriod };
+    return { schedule, lessonTimes, weekInfo };
   }
 
   // One request per account/week, shared by navigation and background warming.
@@ -709,7 +704,6 @@ if ('serviceWorker' in navigator) {
     offlineStudyMode = false;
     window.unilinkStudy?.bind(platonusStudent, localCacheKey('academic'));
     window.unilinkStudy?.reset(forget);
-    if (forget && platonusStudent?.studentID) lsSafe(() => localStorage.removeItem(typicalScheduleKey()));
     // An offline DELETE cannot clear an HttpOnly cookie. Remember the explicit
     // sign-out locally so a later launch cannot silently reuse that cookie.
     if (forget) lsSafe(() => localStorage.setItem(localCacheKey('signed_out'), '1'));
@@ -2426,79 +2420,10 @@ if ('serviceWorker' in navigator) {
     return type ? '<span class="lesson-type-name">' + escapeHtml(type) + '</span>' : '';
   }
 
-  function readTypicalWeeks() {
-    if (!platonusStudent?.studentID) return {};
-    return lsSafe(() => JSON.parse(localStorage.getItem(typicalScheduleKey()) || '{}') || {}, {});
-  }
-
-  function saveTypicalWeek(entry) {
-    const { weekInfo, semesterStart, semesterEnd, schedule } = entry;
-    const isoDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
-      && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
-    if (!isoDate(semesterStart) || !isoDate(semesterEnd) || semesterStart > semesterEnd
-      || !Object.values(schedule).some(lessons => lessons.length)) return false;
-    const weeks = readTypicalWeeks();
-    const semester = `${weekInfo.studyYear}-${weekInfo.term}`;
-    const previous = (weeks[0] || weeks[1])?.semesterStart;
-    if (previous && previous > semesterStart) return false;
-    const pair = weeks.semester === semester ? weeks : {semester};
-    const parity = weekInfo.week % 2;
-    if (pair[parity]?.weekInfo.week > weekInfo.week) return true;
-    pair[parity] = entry;
-    return lsSafe(() => { localStorage.setItem(typicalScheduleKey(), JSON.stringify(pair)); return true; }, false);
-  }
-
-  function typicalWeekForDate(pair, today) {
-    const sample = pair[0] || pair[1];
-    if (!sample || today < sample.semesterStart || today > sample.semesterEnd) return null;
-    const start = new Date(sample.semesterStart);
-    const days = (Date.parse(today) - start.getTime()) / 86400000;
-    const week = Math.floor((days + (start.getUTCDay() + 6) % 7) / 7) + 1;
-    const entry = pair[week % 2];
-    return entry ? {entry, week} : null;
-  }
-
-  function typicalScheduleHtml() {
-    const pair = readTypicalWeeks();
-    const today = new Date().toLocaleDateString('sv-SE', {timeZone:'Asia/Almaty'});
-    const typical = typicalWeekForDate(pair, today);
-    let preview = '';
-    if (typical) {
-      const {entry, week} = typical;
-      const lessons = (entry.schedule[selectedDay] || []).slice().sort((a,b) => Number(a.пара) - Number(b.пара));
-      const rows = lessons.map(lesson => {
-        const time = entry.lessonTimes[lesson.пара];
-        return `<div class="list-row"><div class="row-body"><div class="row-title">${escapeHtml(lesson.sub)}</div><div class="row-meta">${escapeHtml([time && `${time.start}–${time.end}`, lesson.teacher, formatRoomLabel(lesson)].filter(Boolean).join(' · '))}</div></div></div>`;
-      }).join('');
-      preview = `<div class="notice-panel"><div class="notice-title">Типовое расписание · неделя ${week}</div><div class="notice-hint">По данным недели ${entry.weekInfo.week}. Переносы и отмены могут отсутствовать.</div></div>${rows ? `<div class="list-card">${rows}</div>` : '<div class="notice-panel">В шаблоне на этот день пар нет.</div>'}`;
-    }
-    return `${preview}<details class="notice-panel"><summary>Импорт расписания из Platonus</summary><p class="notice-hint">Сохрани JSON ответа с парами за чётную и нечётную недели. Загруженные недели хранятся на этом устройстве.</p><input id="typicalScheduleFile" aria-label="JSON расписания" type="file" accept=".json,application/json"><p id="typicalScheduleFeedback" role="status"></p></details>`;
-  }
-
-  function bindTypicalScheduleImport() {
-    const input = document.getElementById('typicalScheduleFile');
-    const feedback = document.getElementById('typicalScheduleFeedback');
-    input?.addEventListener('change', async () => {
-      const file = input.files?.[0], generation = authGeneration, student = platonusStudent?.studentID;
-      if (!file || !student) return;
-      try {
-        if (file.size > 2_000_000) throw new Error('invalid_file');
-        const data = JSON.parse(await file.text());
-        if (generation !== authGeneration || student !== platonusStudent?.studentID || !input.isConnected) return;
-        if (Number(data?.studentID) !== Number(student) || !data.timetable?.days) throw new Error('invalid_file');
-        const entry = buildScheduleEntryFromPlatonus(data, true);
-        if (!saveTypicalWeek(entry)) throw new Error('invalid_file');
-        renderSchedule(false);
-      } catch {
-        if (generation === authGeneration && input.isConnected) feedback.textContent = 'Не удалось сохранить неделю. Проверь, что файл содержит пары и даты семестра твоего аккаунта.';
-      }
-    });
-  }
-
   function renderSchedule(animate = true) {
     const container = document.getElementById('scheduleContainer');
     if (offlineStudyMode && !browsedWeekInfo) {
-      swapContent(container, typicalScheduleHtml(), animate, bindTypicalScheduleImport);
+      swapContent(container, '<div class="notice-panel">Расписание ещё не сохранено. Открой его при подключении к интернету.</div>', animate);
       return;
     }
 
@@ -2519,7 +2444,7 @@ if ('serviceWorker' in navigator) {
           <div class="notice-title">Не удалось загрузить расписание</div>
           <div class="notice-hint">${hint} <button class="back-link" data-action="retryLiveLoad()">Повторить</button></div>
         </div>
-      ` + typicalScheduleHtml(), animate, bindTypicalScheduleImport);
+      `, animate);
       return;
     }
 
