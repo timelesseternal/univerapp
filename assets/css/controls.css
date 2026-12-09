@@ -253,7 +253,6 @@ svg.ui-icon {
 }
 #scheduleContainer .row-meta + .row-meta { margin-top: 4px; }
 #scheduleContainer .live-tag { font-size: 10px; line-height: 17px; }
-#scheduleContainer .lesson-live-aura, #scheduleContainer .lesson-live-orbit { border-radius: 20px; }
 #scheduleContainer .lesson-progress-container {
   position: static;
   width: 100%;

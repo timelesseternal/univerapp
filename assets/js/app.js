@@ -201,6 +201,8 @@ if ('serviceWorker' in navigator) {
       && ew.studyYear === trueCurrentWeekInfo.studyYear
       && ew.term === trueCurrentWeekInfo.term
       && ew.week === trueCurrentWeekInfo.week) {
+      scheduleLoadFailed = false;
+      scheduleLoadError = null;
       trueCurrentSchedule = entry.schedule;
       trueCurrentLessonTimes = entry.lessonTimes;
       updateStatusBarAndLive();
@@ -2249,7 +2251,7 @@ if ('serviceWorker' in navigator) {
       const startMins = timeToMins(t.start);
       const endMins = timeToMins(t.end);
 
-      if (currentMins >= startMins && currentMins <= endMins) {
+      if (currentMins >= startMins && currentMins < endMins) {
         currentParaNum = item.пара;
         break;
       } else if (currentMins < startMins) {
@@ -2481,7 +2483,7 @@ if ('serviceWorker' in navigator) {
         if (t) {
           const startMins = timeToMins(t.start);
           const endMins = timeToMins(t.end);
-          if (currentMins >= startMins && currentMins <= endMins) {
+          if (currentMins >= startMins && currentMins < endMins) {
             activeParaNow = item.пара;
             const totalDuration = endMins - startMins;
             const elapsed = currentMins - startMins;
@@ -2522,7 +2524,7 @@ if ('serviceWorker' in navigator) {
             <span class="row-index-sub">${escapeHtml(endTime)}</span>
           </div>
         <div class="${rowClass}"${rowStyle}>
-          ${isActive ? '<span class="lesson-live-aura" aria-hidden="true"></span><span class="lesson-live-orbit" aria-hidden="true"></span>' : ''}
+          ${isActive ? '<span class="lesson-live-aura" aria-hidden="true"></span>' : ''}
           <div class="row-body">
             <div class="row-top">
               <span class="row-title" title="${escapeHtml(item.sub)}">${lessonTitleHtml(item)}</span>

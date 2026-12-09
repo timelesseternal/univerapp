@@ -42,6 +42,18 @@ test('Saturday can suggest a real Sunday lesson',()=>{
   assert.match(container.innerHTML,/Воскресный предмет/);
 });
 
+test('only a running lesson on the current week has the side glow',()=>{
+  const {ctx,container}=setup('Суббота',[{пара:'1',sub:'Текущая пара'}]);
+  ctx.Date=class extends Date { getHours(){return 10;} getMinutes(){return 0;} getSeconds(){return 0;} };
+  ctx.renderSchedule(false);
+  assert.match(container.innerHTML,/lesson-live-aura/);
+  assert.match(container.innerHTML,/lesson-progress-bar/);
+  ctx.Date=class extends Date { getHours(){return 10;} getMinutes(){return 45;} getSeconds(){return 0;} };
+  ctx.renderSchedule(false);
+  assert.doesNotMatch(container.innerHTML,/lesson-live-aura/);
+  assert.match(container.innerHTML,/Текущая пара/);
+});
+
 test('schedule failure preserves saved lessons and does not claim an unloaded day is free',()=>{
   const {ctx,container}=setup('Воскресенье',[{пара:'1',sub:'Сохранённая пара'}]);
   ctx.scheduleLoadFailed=true;
