@@ -92,18 +92,19 @@ test('parallel expired requests share one relogin', async () => {
   assert.deepEqual(await Promise.all([ctx.silentRelogin(), ctx.silentRelogin(), ctx.silentRelogin()]), [true, true, true]);
   assert.equal(logins, 1);
 });
-test('cached studentID lets schedule render while GPA remains pending', async () => {
+for (const cached of [true, false]) {
+test(`schedule renders while GPA is pending (cached profile: ${cached})`, async () => {
   let renders = 0, prefetches = 0;
   const ctx = vm.createContext({navigator:{onLine:true},offlineStudyMode:false,
     window: {univerAcademic:{prefetch(options){
       prefetches++;assert.ok(renders>0);assert.equal(ctx.liveLoadInFlight,false);
       assert.equal(options.student.studentID,7);assert.equal(options.fetch,ctx.platonusFetch);
     }}}, platonusSession:null,liveLoadInFlight: false, scheduleLoadFailed: false, authGeneration: 0, ensureAuthGeneration() {},
-    platonusStudent: { studentID: 7 }, liveScheduleWeekInfo: { selectedStudyYear: 2026, selectedTerm: 1 },
+    platonusStudent: cached ? { studentID: 7 } : null, liveScheduleWeekInfo: { selectedStudyYear: 2026, selectedTerm: 1 },
     currentSection: 'schedule', userNavigatedWeek: false, browsedWeekInfo: null,
     fetchGradesAndUmkd: async () => ({}),
-    platonusFetch: path => path === '/api/gpa' ? new Promise(() => {})
-      : Promise.resolve({ selectedWeek: 6, selectedTerm: 1, selectedStudyYear: 2026 }),
+    platonusFetch: path => path.startsWith('/api/gpa') ? new Promise(() => {})
+      : Promise.resolve({ studentID: 7, selectedWeek: 6, selectedTerm: 1, selectedStudyYear: 2026 }),
     buildScheduleEntryFromPlatonus: () => ({ weekInfo: { studyYear: 2026, term: 1, week: 6 }, schedule: {}, lessonTimes: {} }),
     normWeekInfo: x => x, cacheWeekEntry() {}, applyWeekCacheEntry() {},
     detectToday() {}, updateStatusBarAndLive() {}, updateWeekStepperUI() {},
@@ -116,6 +117,7 @@ test('cached studentID lets schedule render while GPA remains pending', async ()
   assert.equal(ctx.liveLoadInFlight, false);
   assert.equal(prefetches,1);
 });
+}
 test('ready grades refresh before the schedule and ignore late data after logout', async () => {
   let completeExtras, completeSchedule, renders = 0;
   const ctx = vm.createContext({navigator:{onLine:true},offlineStudyMode:false,

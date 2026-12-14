@@ -1369,12 +1369,7 @@ if ('serviceWorker' in navigator) {
         if (!cachedID) refreshStudyProfile();
         return gpa;
       });
-      const schedPromise = (cachedID ? Promise.resolve(cachedID) : gpaPromise.then(g => g.studentID))
-        .then(id => {
-          ensureAuthGeneration(generation);
-          return platonusFetch(`/api/schedule?studentID=${id}`);
-        });
-      schedPromise.catch(() => {}); // чтобы не было «unhandled rejection», если профиль не загрузится
+      const schedPromise = platonusFetch(cachedID ? `/api/schedule?studentID=${cachedID}` : '/api/schedule');
 
       // A slow profile refresh must not delay the schedule when studentID is cached.
       gpaPromise.catch(err => {
@@ -1385,6 +1380,12 @@ if ('serviceWorker' in navigator) {
       try {
         const schedule = await schedPromise;
         if (generation !== authGeneration) return;
+        if (!platonusStudent?.studentID) {
+          const id = Number(schedule.studentID);
+          if (Number.isSafeInteger(id) && id > 0) platonusStudent = { ...platonusStudent, studentID: id };
+          else await gpaPromise;
+          ensureAuthGeneration(generation);
+        }
         let entry = buildScheduleEntryFromPlatonus(schedule, false);
 
         // Без явной недели Platonus может вернуть расписание другой недели

@@ -34,7 +34,8 @@ test('missing and malformed query values produce 400 without an upstream request
   for (const handler of [grades,schedule,umkd,pdf]) {
     for(const query of [undefined,{}, {studentID:['7'],year:['2026'],term:'1'},
       {studentID:'7',year:'NaN',term:'1',fileTypeID:['131'],umkdid:'7'}]) {
-      const res=response();await handler({headers:headers(),query},res);assert.equal(res.code,400);
+      const params = handler === schedule && !Object.keys(query || {}).length ? {week:'7'} : query;
+      const res=response();await handler({headers:headers(),query:params},res);assert.equal(res.code,400);
     }
   }
   assert.equal(calls,0);

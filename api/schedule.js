@@ -105,7 +105,8 @@ export default async function handler(req, res) {
   }
 
   const { studentID, year, term, week } = req.query || {};
-  if (!queryInteger(studentID, 1)) {
+  const needsStudentID = [year, term, week].some(value => value !== undefined);
+  if ((studentID !== undefined || needsStudentID) && !queryInteger(studentID, 1)) {
     res.status(400).json({ error: 'missing_studentID' });
     return;
   }
@@ -165,10 +166,11 @@ export default async function handler(req, res) {
     const hasRetryValues =
       queryInteger(studyYear, 1900, 2200) && queryInteger(term, 0, 12) && queryInteger(rawSelectedWeek, 0, 60);
 
-    if (hasRetryValues) {
+    const retryStudentID = firstData?.studentID ?? studentID;
+    if (hasRetryValues && queryInteger(retryStudentID, 1)) {
       let second;
       try {
-        second = await fetchPlatonusSchedule(studentID, session, retryOverrides);
+        second = await fetchPlatonusSchedule(retryStudentID, session, retryOverrides);
       } catch (err) {
         // An unconfirmed empty response must not replace a saved week.
         res.status(502).json({ error: 'platonus_unreachable' });
@@ -196,6 +198,7 @@ export default async function handler(req, res) {
       secondData.selectedStudyYear ??= retryOverrides.studyYear;
       secondData.selectedTerm ??= retryOverrides.term;
       secondData.selectedWeek ??= retryOverrides.week;
+      secondData.studentID ??= retryStudentID;
       secondData._debug = { retried: true, retryOverrides, rawSelectedWeek, secondHasLessons: hasAnyLesson(secondData) };
       res.status(200).json(secondData);
       return;

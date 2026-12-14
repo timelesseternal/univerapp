@@ -56,7 +56,7 @@ test('403 diagnostics classify responses without exposing body or headers', asyn
 });
 
 test('an empty initial response for week 15 still requests the actual classes', async t => {
-  const data = { ...emptyWeek(), selectedWeek: 15, defaultSelectedWeek: 15,
+  const data = { ...emptyWeek(), studentID: 7, selectedWeek: 15, defaultSelectedWeek: 15,
     defaultSelectedTerm: 1, timetable: { days: {}, maxPairsCount: 0 } };
   const lesson = { number: 36, subjectName: 'Математика' };
   const timetable = { days: { 2: { lessons: { 36: { lessons: [lesson] } } } } };
@@ -66,7 +66,7 @@ test('an empty initial response for week 15 still requests the actual classes', 
     return { status: 200, text: async () => JSON.stringify(calls.length === 1 ? data : { ...data, timetable }) };
   });
   const res = response();
-  await handler({ headers: sessionHeaders(session), query: { studentID: '7' } }, res);
+  await handler({ headers: sessionHeaders(session), query: {} }, res);
   assert.equal(calls.length, 2);
   assert.match(calls[0].url, /student\/initial\/0\/ru$/);
   assert.match(calls[1].url, /student\/calculate\/7\/ru$/);
