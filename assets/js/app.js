@@ -2053,6 +2053,10 @@ if ('serviceWorker' in navigator) {
     `;
   }
 
+  function dayOffWeatherPanel() {
+    return `<div class="day-off-weather" id="dayOffWeatherDetail">${weatherSkeletonHtml()}</div>`;
+  }
+
   function buildDayOffScreen(dayName) {
     const hint = getUpcomingHintInLoadedWeek(dayName);
     const isActuallyToday = dayName === realTodayName && isViewingTrueCurrentWeek();
@@ -2061,7 +2065,7 @@ if ('serviceWorker' in navigator) {
       <div class="notice-panel">
         <span class="notice-eyebrow">нет занятий</span>
         <div class="notice-title">${title}</div>
-        <div class="day-off-weather" id="dayOffWeatherDetail">${weatherSkeletonHtml()}</div>
+        ${dayOffWeatherPanel()}
         <div class="notice-divider"></div>
         <div class="notice-hint">
           <span class="notice-hint-label">ближайшая пара</span>
@@ -2537,7 +2541,11 @@ if ('serviceWorker' in navigator) {
           return {пара:String(index), sub:exam.subject, subjectTitle:exam.subject, lessonType:'Экзамен', room:exam.room || ''};
         });
       if (!examLessons.length) {
-        swapContent(container, '<div class="notice-panel">' + (examsLoadFailed ? 'Не удалось обновить экзамены. В сохранённом расписании на этот день экзаменов нет.' : 'На этот день экзаменов нет.') + '</div>', animate);
+        const warning = examsLoadFailed ? '<div class="notice-hint">Показано сохранённое расписание. Не удалось обновить экзамены.</div>' : '';
+        swapContent(container, `<div class="notice-panel">
+          <div class="notice-title">На этот день экзаменов нет</div>${warning}
+          <span class="notice-eyebrow">Погода сейчас</span>${dayOffWeatherPanel()}
+        </div>`, animate, fillDayOffWeather);
         return;
       }
     }

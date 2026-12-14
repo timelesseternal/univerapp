@@ -88,10 +88,12 @@ test('a saved Platonus week can glow after a failed refresh only on the matching
   ctx.renderSchedule(false);
   assert.doesNotMatch(container.innerHTML,/lesson-live-aura|Текущая пара|Прошедший экзамен/);
   assert.match(container.innerHTML,/На этот день экзаменов нет/);
+  assert.match(container.innerHTML,/dayOffWeatherDetail/);
   ctx.selectedDay='Четверг';
   ctx.renderSchedule(false);
   assert.match(container.innerHTML,/list-row/);
   assert.match(container.innerHTML,/Экзамен по математике/);
+  assert.doesNotMatch(container.innerHTML,/dayOffWeatherDetail/);
   ctx.examWeekOffset=1;
   ctx.renderSchedule(false);
   assert.match(container.innerHTML,/На этот день экзаменов нет/);
