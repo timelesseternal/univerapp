@@ -2,6 +2,32 @@
 (() => {
   const requests = new Map();
   const starts = new Map();
+  let terms = [];
+  let gradingPeriods = [];
+  const campusDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'});
+  function setTerms(periods) {
+    if (!Array.isArray(periods)) return;
+    gradingPeriods = periods;
+    terms = periods.filter(item => Array.isArray(item?.periods)).map(({studyYear, term, periods}) => ({
+      studyYear, term, start: periods?.[0]?.start, end: periods?.at(-1)?.end
+    })).filter(item => dates(item.start, 1) && dates(item.end, 1) && item.start <= item.end);
+  }
+  function phase(entry, today = campusDate.format(new Date())) {
+    const known = [...terms];
+    if (entry?.weekInfo && dates(entry.semesterStart, 1) && dates(entry.semesterEnd, 1)) {
+      const same = known.findIndex(t => t.studyYear === entry.weekInfo.studyYear && t.term === entry.weekInfo.term);
+      const term = {...entry.weekInfo, start:entry.semesterStart, end:entry.semesterEnd};
+      if (same < 0) known.push(term);
+      else known[same] = term;
+    }
+    if (!known.length) return null;
+    const active = known.filter(t => t.start <= today && today <= t.end);
+    if (active.length > 1) return null;
+    if (!active.length) return {kind:'exams', today};
+    const {studyYear, term, start} = active[0];
+    const week = 1 + Math.floor((Date.parse(today) - dates(start, 1)[0].getTime()) / 604800000);
+    return {kind:'lessons', studyYear, term, week, today};
+  }
   let revision = 0;
   const buttons = ['ПН','ВТ','СР','ЧТ','ПТ','СБ','ВС'];
   const iso = date => date.toISOString().slice(0,10);
@@ -42,5 +68,5 @@
     if (!student?.studentID || !weekInfo) return null;
     return dates(starts.get(`${student.studentID}:${weekInfo.studyYear}:${weekInfo.term}`), weekInfo.week);
   }
-  window.unilinkScheduleDates={render,dates,forStudent,reset(){revision++;requests.clear();starts.clear();paint(null);}};
+  window.unilinkScheduleDates={render,dates,forStudent,setTerms,gradingPeriods:()=>gradingPeriods,phase,reset(){revision++;requests.clear();starts.clear();setTerms([]);paint(null);}};
 })();

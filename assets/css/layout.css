@@ -26,6 +26,9 @@
 .screen-heading, #sectionChat .chat-page-header { margin-bottom:16px; }
 #sectionChat .chat-page-header { min-height:var(--control-height); }
 #sectionSchedule .status-bar { gap:6px var(--control-gap); margin-bottom:16px; }
+#sectionSchedule.show-session .status-bar,
+#sectionSchedule.show-session .schedule-week-tools,
+#sectionSchedule.show-session .days-grid { display:none; }
 #sectionSchedule .header-right-top { gap:var(--control-gap); }
 #sectionSchedule .header-right-top > :is(.today-btn,.appearance-toggle,.theme-btn) {
   height:var(--control-height); min-height:var(--control-height); max-height:var(--control-height); border-radius:var(--control-radius);

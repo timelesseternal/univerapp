@@ -60,6 +60,11 @@ test('a saved Platonus week can glow after a failed refresh only on the matching
   const {ctx,container}=setup('Среда');
   const datesSource=readFileSync(new URL('../../assets/js/schedule-dates.js',import.meta.url),'utf8');
   vm.runInContext(datesSource,ctx);
+  ctx.trueCurrentWeekInfo=null;
+  ctx.userNavigatedWeek=false;
+  vm.runInContext(source.slice(source.indexOf('  function schedulePhase('),source.indexOf('  async function currentTimetable(')),ctx);
+  vm.runInContext(source.slice(source.indexOf('  let EXAMS_SCHEDULE'),source.indexOf('  let restoringLogin')),ctx);
+  vm.runInContext("EXAMS_SCHEDULE=[{subject:'Экзамен по математике', date:'17.12.2026'}, {subject:'Прошедший экзамен',date:'15.12.2026'}]",ctx);
   vm.runInContext(source.slice(source.indexOf('  const PLT_DAY_NAMES'),source.indexOf('  function orderGradeMetrics(')),ctx);
   vm.runInContext(source.slice(source.indexOf('  function buildScheduleEntryFromPlatonus('),source.indexOf('  // One request per account/week')),ctx);
   const entry=ctx.buildScheduleEntryFromPlatonus({selectedStudyYear:2026,selectedTerm:1,selectedWeek:15,
@@ -72,11 +77,14 @@ test('a saved Platonus week can glow after a failed refresh only on the matching
   ctx.Date=Date;
   const realClock=ctx.timetableNow;
   ctx.timetableNow=()=>realClock(new Date(2026,11,9,11,30));
+  const phase=ctx.window.unilinkScheduleDates.phase;
+  ctx.window.unilinkScheduleDates.phase=entry=>phase(entry,ctx.timetableNow().date);
   ctx.renderSchedule(false);
   assert.match(container.innerHTML,/lesson-live-aura/);
   ctx.timetableNow=()=>realClock(new Date(2026,11,16,11,30));
   ctx.renderSchedule(false);
-  assert.doesNotMatch(container.innerHTML,/lesson-live-aura/);
+  assert.doesNotMatch(container.innerHTML,/lesson-live-aura|Текущая пара|Прошедший экзамен/);
+  assert.match(container.innerHTML,/Экзамен по математике/);
 });
 
 test('schedule failure preserves saved lessons and does not claim an unloaded day is free',()=>{

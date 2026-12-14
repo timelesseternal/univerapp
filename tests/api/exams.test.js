@@ -43,7 +43,7 @@ test('only a confirmed v7 empty schedule is returned as empty; malformed/legacy 
 test('upstream authentication, network, status and JSON failures never become empty schedules',async t=>{
   for(const status of [401,403,503]){
     t.mock.method(globalThis,'fetch',async()=>({ok:false,status}));const res=response();await handler({headers:headers()},res);
-    assert.equal(res.code,status===503?502:401);
+    assert.equal(res.code,status===401?401:502);
   }
   for(const reply of [()=>{throw new Error('offline');},async()=>({ok:true,status:200,json:async()=>{throw new Error('html');}})]){
     t.mock.method(globalThis,'fetch',reply);const res=response();await handler({headers:headers()},res);assert.equal(res.code,502);

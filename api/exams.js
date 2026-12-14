@@ -36,7 +36,7 @@ export default async function handler(req, res) {
     const reply = await fetch('https://platonus.kstu.kz/rest/schedule/userSchedule/student/exam/initial/0/ru', {
       method: 'GET', headers: buildPlatonusHeaders(session), signal: AbortSignal.timeout(20000),
     });
-    if (reply.status === 401 || reply.status === 403) { res.status(401).json({ error: 'session_expired' }); return; }
+    if (reply.status === 401) { res.status(401).json({ error: 'session_expired' }); return; }
     if (!reply.ok) throw new Error('exams_unavailable');
     const data = await reply.json();
     if (!data || !Array.isArray(data.examSchedules) || data.examSchedules.length > 2000) throw new Error('invalid_exams');

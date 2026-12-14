@@ -100,7 +100,7 @@ test(`schedule renders while GPA is pending (cached profile: ${cached})`, async 
       prefetches++;assert.ok(renders>0);assert.equal(ctx.liveLoadInFlight,false);
       assert.equal(options.student.studentID,7);assert.equal(options.fetch,ctx.platonusFetch);
     }}}, platonusSession:null,liveLoadInFlight: false, scheduleLoadFailed: false, authGeneration: 0, ensureAuthGeneration() {},
-    platonusStudent: cached ? { studentID: 7 } : null, liveScheduleWeekInfo: { selectedStudyYear: 2026, selectedTerm: 1 },
+    trueCurrentWeekInfo:null, platonusStudent: cached ? { studentID: 7 } : null, liveScheduleWeekInfo: { selectedStudyYear: 2026, selectedTerm: 1 },
     currentSection: 'schedule', userNavigatedWeek: false, browsedWeekInfo: null,
     fetchGradesAndUmkd: async () => ({}),
     platonusFetch: path => path.startsWith('/api/gpa') ? new Promise(() => {})
