@@ -154,6 +154,7 @@ if ('serviceWorker' in navigator) {
   let scheduleLoadFailed = false;  // не удалось загрузить расписание
   let scheduleLoadError = null;
   let userNavigatedWeek = false;   // пользователь уже листал недели стрелками
+  let examWeekOffset = 0;
   let liveLoadInFlight = false;    // идёт загрузка свежих данных
   let authGeneration = 0;
   let authStorageWork = Promise.resolve();
@@ -753,6 +754,7 @@ if ('serviceWorker' in navigator) {
     LESSON_TIMES = {};
     liveScheduleWeekInfo = null;
     userNavigatedWeek = false;
+    examWeekOffset = 0;
     scheduleLoadFailed = false;
     liveLoadInFlight = false;
     weekStepBusy = false;
@@ -2144,6 +2146,15 @@ if ('serviceWorker' in navigator) {
     const prevBtn = document.getElementById('weekPrevBtn');
     const nextBtn = document.getElementById('weekNextBtn');
     if (!label) return;
+    const phase = window.unilinkScheduleDates?.phase && schedulePhase();
+    if (phase?.kind === 'exams') {
+      label.textContent = 'Сессия';
+      label.classList.toggle('is-current', examWeekOffset === 0);
+      const dates = window.unilinkScheduleDates.showExamWeek(phase.today, examWeekOffset);
+      if (prevBtn) prevBtn.disabled = false;
+      if (nextBtn) nextBtn.disabled = false;
+      return dates;
+    }
     window.unilinkScheduleDates?.render({weekInfo:browsedWeekInfo,student:platonusStudent,
       calendar:()=>window.univerAcademic.loadCalendar({student:platonusStudent,fetch:platonusFetch})});
 
@@ -2194,6 +2205,11 @@ if ('serviceWorker' in navigator) {
   // а свежую версию всё равно тихо подгружаем и подменяем в фоне. Сетевой
   // спиннер показываем, только если недели вообще нигде нет в кэше.
   async function stepWeek(delta) {
+    if (window.unilinkScheduleDates?.phase && schedulePhase()?.kind === 'exams') {
+      examWeekOffset += delta;
+      selectDay(selectedDay, null, true);
+      return;
+    }
     if (weekStepBusy || !browsedWeekInfo || !platonusStudent) return;
     const generation = authGeneration;
     const nextWeekRaw = Number(browsedWeekInfo.week) + delta;
@@ -2267,6 +2283,15 @@ if ('serviceWorker' in navigator) {
     const todayBtn = document.getElementById('todayBtn');
 
     const now = timetableNow();
+    const phase = window.unilinkScheduleDates?.phase && schedulePhase();
+    if (phase?.kind === 'exams') {
+      const today = examWeekOffset === 0 && selectedDay === DAY_NAMES_BY_INDEX[new Date(phase.today).getUTCDay()];
+      statusText.innerHTML = `<span class="masthead-eyebrow">${today ? 'Сегодня' : ''}</span><span class="masthead-headline">${selectedDay}</span>`;
+      badgeEl.textContent = 'Экзаменационная сессия';
+      badgeEl.classList.remove('pulse-live');
+      todayBtn.style.display = today ? 'none' : 'flex';
+      return;
+    }
     const viewingTrueCurrent = visibleWeekMatchesToday(now);
     const isTodaySelected = selectedDay === realTodayName && viewingTrueCurrent;
     todayBtn.style.display = isTodaySelected ? 'none' : 'flex';
@@ -2332,6 +2357,12 @@ if ('serviceWorker' in navigator) {
 
   function jumpToToday() {
     haptic('light');
+    const phase = window.unilinkScheduleDates?.phase && schedulePhase();
+    if (phase?.kind === 'exams') {
+      examWeekOffset = 0;
+      selectDay(DAY_NAMES_BY_INDEX[new Date(phase.today).getUTCDay()], null, true);
+      return;
+    }
     userNavigatedWeek = false;
     if (currentSection !== 'schedule') switchSection('schedule');
     if (trueCurrentWeekInfo && !isViewingTrueCurrentWeek()) {
@@ -2488,9 +2519,27 @@ if ('serviceWorker' in navigator) {
     const phase = window.unilinkScheduleDates?.phase && schedulePhase();
     const examMode = phase?.kind === 'exams';
     document.getElementById('sectionSchedule')?.classList?.toggle('show-session', examMode);
+    let examLessons, times = LESSON_TIMES, examDate;
     if (examMode) {
-      renderExams(animate, container, phase.today);
-      return;
+      const dates = updateWeekStepperUI();
+      updateStatusBarAndLive();
+      const day = (DAY_NAMES_BY_INDEX.indexOf(selectedDay) + 6) % 7;
+      examDate = dates[day].toISOString().slice(0,10);
+      if (!EXAMS_SCHEDULE) {
+        renderExams(animate, container, examDate);
+        return;
+      }
+      times = {};
+      examLessons = EXAMS_SCHEDULE.filter(exam => examSortKey(exam).slice(0,10) === examDate)
+        .sort((a,b) => examSortKey(a).localeCompare(examSortKey(b))).map((exam,index) => {
+          const [start,end] = String(exam.time || '').split(/\s*[-–—]\s*/);
+          times[index] = {start:start || '—', end:end || ''};
+          return {пара:String(index), sub:exam.subject, subjectTitle:exam.subject, lessonType:'Экзамен', room:exam.room || ''};
+        });
+      if (!examLessons.length) {
+        swapContent(container, '<div class="notice-panel">' + (examsLoadFailed ? 'Не удалось обновить экзамены. В сохранённом расписании на этот день экзаменов нет.' : 'На этот день экзаменов нет.') + '</div>', animate);
+        return;
+      }
     }
     if (phase?.kind === 'lessons' && browsedWeekInfo && !userNavigatedWeek
       && (phase.studyYear !== browsedWeekInfo.studyYear || phase.term !== browsedWeekInfo.term || phase.week !== browsedWeekInfo.week)) {
@@ -2500,13 +2549,13 @@ if ('serviceWorker' in navigator) {
         : loadingHtml('Расписание текущей недели загружается'), animate);
       return;
     }
-    if (offlineStudyMode && !browsedWeekInfo) {
+    if (!examMode && offlineStudyMode && !browsedWeekInfo) {
       swapContent(container, '<div class="notice-panel">Расписание ещё не сохранено. Открой его при подключении к интернету.</div>', animate);
       return;
     }
 
     // Пока расписание не пришло, не показываем «пар нет» — это было бы неправдой.
-    if (!browsedWeekInfo && platonusSession) {
+    if (!examMode && !browsedWeekInfo && platonusSession) {
       if (!scheduleLoadFailed) { swapContent(container, loadingHtml('Расписание загружается'), animate); return; }
       const code = scheduleLoadError?.code;
       const forbidden = /^request_failed: platonus_bad_status \| 403 \| schedule_(initial|calculate)$/.exec(scheduleLoadError?.message || '');
@@ -2528,13 +2577,13 @@ if ('serviceWorker' in navigator) {
 
     // Никакой фильтрации по числителю/знаменателю — SCHEDULE уже содержит
     // ровно то, что Platonus прислал для запрошенной недели.
-    const lessons = (SCHEDULE[selectedDay] || [])
+    const lessons = examLessons || (SCHEDULE[selectedDay] || [])
       .slice()
       .sort((a, b) => parseInt(a.пара, 10) - parseInt(b.пара, 10));
 
     const weekKey = browsedWeekInfo ? `${browsedWeekInfo.studyYear}-${browsedWeekInfo.term}-${browsedWeekInfo.week}` : 'no-week';
     const now = timetableNow();
-    const isViewingLiveToday = selectedDay === now.day && visibleWeekMatchesToday(now);
+    const isViewingLiveToday = examMode ? examDate === phase.today && now.date === phase.today : selectedDay === now.day && visibleWeekMatchesToday(now);
 
     if (lessons.length === 0) {
       const screenKey = `${selectedDay}|${weekKey}|off`;
@@ -2544,7 +2593,7 @@ if ('serviceWorker' in navigator) {
       return;
     }
 
-    const screenKey = `${selectedDay}|${weekKey}|schedule`;
+    const screenKey = `${selectedDay}|${examDate || weekKey}|schedule`;
     const animateCardsEntrance = screenKey !== lastRenderedScreenKey;
     lastRenderedScreenKey = screenKey;
 
@@ -2555,8 +2604,8 @@ if ('serviceWorker' in navigator) {
     const showLiveProgress = isViewingLiveToday;
     if (showLiveProgress) {
       for (const item of lessons) {
-        const t = LESSON_TIMES[item.пара];
-        if (t) {
+        const t = times[item.пара];
+        if (t?.start && t.end) {
           const startMins = timeToMins(t.start);
           const endMins = timeToMins(t.end);
           if (currentMins >= startMins && currentMins < endMins) {
@@ -2589,7 +2638,7 @@ if ('serviceWorker' in navigator) {
         `;
       }
 
-      const t = LESSON_TIMES[item.пара];
+      const t = times[item.пара];
       const startTime = t ? t.start : '?';
       const endTime = t ? t.end : '?';
 

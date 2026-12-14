@@ -62,6 +62,9 @@ test('a saved Platonus week can glow after a failed refresh only on the matching
   vm.runInContext(datesSource,ctx);
   ctx.trueCurrentWeekInfo=null;
   ctx.userNavigatedWeek=false;
+  ctx.examWeekOffset=0;
+  ctx.updateWeekStepperUI=()=>ctx.window.unilinkScheduleDates.dates(ctx.timetableNow().date,1+ctx.examWeekOffset);
+  ctx.updateStatusBarAndLive=()=>{};
   vm.runInContext(source.slice(source.indexOf('  function schedulePhase('),source.indexOf('  async function currentTimetable(')),ctx);
   vm.runInContext(source.slice(source.indexOf('  let EXAMS_SCHEDULE'),source.indexOf('  let restoringLogin')),ctx);
   vm.runInContext("EXAMS_SCHEDULE=[{subject:'Экзамен по математике', date:'17.12.2026'}, {subject:'Прошедший экзамен',date:'15.12.2026'}]",ctx);
@@ -84,7 +87,14 @@ test('a saved Platonus week can glow after a failed refresh only on the matching
   ctx.timetableNow=()=>realClock(new Date(2026,11,16,11,30));
   ctx.renderSchedule(false);
   assert.doesNotMatch(container.innerHTML,/lesson-live-aura|Текущая пара|Прошедший экзамен/);
+  assert.match(container.innerHTML,/На этот день экзаменов нет/);
+  ctx.selectedDay='Четверг';
+  ctx.renderSchedule(false);
+  assert.match(container.innerHTML,/list-row/);
   assert.match(container.innerHTML,/Экзамен по математике/);
+  ctx.examWeekOffset=1;
+  ctx.renderSchedule(false);
+  assert.match(container.innerHTML,/На этот день экзаменов нет/);
 });
 
 test('schedule failure preserves saved lessons and does not claim an unloaded day is free',()=>{

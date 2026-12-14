@@ -68,5 +68,11 @@
     if (!student?.studentID || !weekInfo) return null;
     return dates(starts.get(`${student.studentID}:${weekInfo.studyYear}:${weekInfo.term}`), weekInfo.week);
   }
-  window.unilinkScheduleDates={render,dates,forStudent,setTerms,gradingPeriods:()=>gradingPeriods,phase,reset(){revision++;requests.clear();starts.clear();setTerms([]);paint(null);}};
+  function showExamWeek(today, offset) {
+    const values = dates(today, 1).map(day => new Date(day.getTime() + offset * 604800000));
+    revision++;
+    paint(values);
+    return values;
+  }
+  window.unilinkScheduleDates={render,dates,showExamWeek,forStudent,setTerms,gradingPeriods:()=>gradingPeriods,phase,reset(){revision++;requests.clear();starts.clear();setTerms([]);paint(null);}};
 })();
