@@ -5,8 +5,8 @@ import vm from 'node:vm';
 
 const html = fs.readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
 const app = fs.readFileSync(new URL('../../assets/js/app.js', import.meta.url), 'utf8');
-test('session polling limits full refreshes and reacts immediately to a new term or account',async()=>{
-  let now=1000000, full=0, grades=0, phase={kind:'exams'};
+test('break polling limits full refreshes and reacts immediately to a new term or account',async()=>{
+  let now=1000000, full=0, grades=0, phase={kind:'break'};
   const ctx=vm.createContext({document:{hidden:false},navigator:{onLine:true},platonusSession:true,platonusStudent:{studentID:7},
     authGeneration:1,offlineStudyMode:false,liveLoadInFlight:false,browsedWeekInfo:{studyYear:2026,term:1,week:15},
     currentSection:'schedule',schedulePhase:()=>phase, Date:{now:()=>now},
@@ -23,8 +23,8 @@ test('session polling limits full refreshes and reacts immediately to a new term
 test('after midnight a live schedule follows today without moving a deliberately selected day',()=>{
   let now={day:'Понедельник',date:'2026-12-14'}, renders=0;
   const ctx=vm.createContext({document:{hidden:false},platonusSession:true,selectedDay:now.day,realTodayName:now.day,
-    currentSection:'schedule',userNavigatedWeek:false,examWeekOffset:0,EXAMS_SCHEDULE:[],
-    timetableNow:()=>now,schedulePhase:()=>({kind:'exams'}),renderSchedule(){renders++;},updateStatusBarAndLive(){},
+    currentSection:'schedule',userNavigatedWeek:false,
+    timetableNow:()=>now,schedulePhase:()=>({kind:'break'}),renderSchedule(){renders++;},updateStatusBarAndLive(){},
     detectToday(reset){ctx.realTodayName=now.day;if(reset)ctx.selectedDay=now.day;}});
   vm.runInContext(app.slice(app.indexOf('    let lastLiveDate'),app.indexOf('    setInterval(refreshLiveUI'))+'\nthis.refresh = refreshLiveUI;',ctx);
   now={day:'Вторник',date:'2026-12-15'};ctx.refresh();ctx.refresh();

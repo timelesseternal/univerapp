@@ -197,13 +197,23 @@ test('today’s summary copies can span groups and a blank RK2 metric can be omi
   assert.match(ui.body.innerHTML,/РК 2<span>2<\/span>/);
 });
 
-test('a matching RK1 value on an older date or alongside other RK2 marks stays visible',async()=>{
-  for(const marks of [[{date:'2026-11-30',mark:90}],[{date:'2026-12-01',mark:90},{date:'2026-11-30',mark:80}],[{date:'2026-12-01',mark:0}]]) {
+test('older matching RK1 values, unrelated RK2 marks and real zeroes stay visible',async()=>{
+  for(const marks of [[{date:'2026-11-30',mark:90}],[{date:'2026-12-01',mark:0}]]) {
     const ui=setup(async()=>({groups:[{name:'WT-L',marks}]}),{calendar:async()=>calendar(),now:'2026-12-01T12:00:00Z'});
     ui.context.subjects[0].exams=[{name:'РК 1',mark:90},{name:'РК 2',mark:'-'},{name:'Ср.тек.2',mark:0}];
     ui.open();await flush();
     for(const point of marks) assert.match(ui.body.innerHTML,new RegExp(`datetime="${point.date}"`));
   }
+  const marks=[{date:'2026-12-01',mark:90},{date:'2026-11-30',mark:80}];
+  const ui=setup(async()=>({groups:[{name:'WT-L',marks}]}),{calendar:async()=>calendar(),now:'2026-12-01T12:00:00Z'});
+  ui.context.subjects[0].exams=[{name:'РК 1',mark:90},{name:'РК 2',mark:'-'},{name:'Ср.тек.2',mark:0}];
+  ui.open();await flush();
+  assert.match(ui.body.innerHTML,/РК 2<span>1<\/span>/);
+  assert.match(ui.body.innerHTML,/datetime="2026-11-30"/);
+  assert.doesNotMatch(ui.body.innerHTML,/datetime="2026-12-01"/);
+  ui.advance(24 * 60 * 60 * 1000);ui.choose('all');
+  assert.match(ui.body.innerHTML,/datetime="2026-11-30"/);
+  assert.doesNotMatch(ui.body.innerHTML,/datetime="2026-12-01"/);
 });
 
 test('removes the rounded RK1 copy when the three dated RK2 marks explain the reported average',async()=>{
@@ -222,14 +232,15 @@ test('removes the rounded RK1 copy when the three dated RK2 marks explain the re
   for(const tab of ['rk2','all']){
     ui.choose(tab); assert.doesNotMatch(ui.body.innerHTML,/2026-12-01|01\.12\.2026/);
   }
-  // The same values do not establish a duplicate if the reported average
-  // supports all four marks or the difference remains unexplained.
-  for(const average of ['83.21','84']){
-    ui.context.subjects[0].exams[2].mark=average;
-    ui.open();await flush();ui.choose('rk2');
-    assert.match(ui.body.innerHTML,/РК 2<span>4<\/span>/);
-    assert.match(ui.body.innerHTML,/datetime="2026-12-01"/);
-  }
+  // Weighted averages need not equal the mean of the remaining marks.
+  ui.context.subjects[0].exams[2].mark='84';
+  ui.open();await flush();ui.choose('rk2');
+  assert.match(ui.body.innerHTML,/РК 2<span>3<\/span>/);
+  assert.doesNotMatch(ui.body.innerHTML,/datetime="2026-12-01"/);
+  ui.context.subjects[0].exams[2].mark='83.21';
+  ui.open();await flush();ui.choose('rk2');
+  assert.match(ui.body.innerHTML,/РК 2<span>4<\/span>/);
+  assert.match(ui.body.innerHTML,/datetime="2026-12-01"/);
 });
 
 test('failed refresh of empty RK2 never leaks cached RK1 grades or a computed mean',async()=>{

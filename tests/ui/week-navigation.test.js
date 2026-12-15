@@ -20,7 +20,7 @@ function setup() {
     renderSchedule() { views.push(JSON.parse(JSON.stringify(context.SCHEDULE))); },
     console: { error() {} },
     document: { getElementById(id) {
-      if (!elements.has(id)) elements.set(id, { disabled: false, classList: { toggle() {} } });
+      if (!elements.has(id)) elements.set(id, { disabled: false, classList: { toggle() {},add() {} } });
       return elements.get(id);
     } },
   });
@@ -29,6 +29,29 @@ function setup() {
   vm.runInContext(app.slice(app.indexOf('  function updateWeekStepperUI('), app.indexOf('  function updateStatusBarAndLive(')), context);
   return { context, storage, views, calls, elements };
 }
+
+test('the weather screen goes back to week 15 and Today restores the current calendar without requesting week 16',async()=>{
+  const {context:ctx,calls,elements}=setup();
+  const phase={kind:'break',studyYear:2026,term:1,lastWeek:15,today:'2026-12-15'};
+  ctx.schedulePhase=()=>phase;
+  ctx.window.unilinkScheduleDates={phase:ctx.schedulePhase,showCurrentDates(){},render(){}};
+  ctx.browsedWeekInfo=info(15);
+  ctx.platonusFetch=async path=>{calls.push(path);return {...emptyResponse(),selectedWeek:15};};
+  ctx.updateWeekStepperUI();
+  const label=elements.get('weekStepLabel');
+  assert.equal(label.textContent,'Эта неделя');
+  assert.equal(elements.get('weekNextBtn').disabled,true);
+  await ctx.stepWeek(1);assert.equal(calls.length,0);
+  await ctx.stepWeek(-1);
+  assert.match(calls[0],/week=15$/);assert.equal(label.textContent,'Неделя 15');
+  assert.equal(ctx.userNavigatedWeek,true);
+  await ctx.stepWeek(1);assert.equal(calls.length,1);
+  ctx.currentSection='schedule';ctx.realTodayName='Вторник';
+  ctx.selectDay=()=>ctx.updateWeekStepperUI();
+  vm.runInContext(app.slice(app.indexOf('  function jumpToToday('),app.indexOf('  const refreshingTabs')),ctx);
+  ctx.jumpToToday();assert.equal(ctx.userNavigatedWeek,false);
+  assert.equal(label.textContent,'Эта неделя');
+});
 
 test('rapid week taps share the storage lookup and restore the stepper after a network failure', async () => {
   const ui = setup(); let finishStorage, lookups = 0;

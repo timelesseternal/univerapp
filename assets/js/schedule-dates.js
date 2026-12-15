@@ -2,6 +2,7 @@
 (() => {
   const requests = new Map();
   const starts = new Map();
+  const maxWeeks = 15;
   let terms = [];
   let gradingPeriods = [];
   const campusDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -23,10 +24,16 @@
     if (!known.length) return null;
     const active = known.filter(t => t.start <= today && today <= t.end);
     if (active.length > 1) return null;
-    if (!active.length) return {kind:'exams', today};
-    const {studyYear, term, start} = active[0];
-    const week = 1 + Math.floor((Date.parse(today) - dates(start, 1)[0].getTime()) / 604800000);
-    return {kind:'lessons', studyYear, term, week, today};
+    // Platonus may keep returning the final teaching week during the break.
+    const period = active[0] || known.filter(t => t.end < today).sort((a,b) => b.end.localeCompare(a.end))[0];
+    if (!period) return {kind:'break', today};
+    const {studyYear, term, start, end} = period;
+    const monday = dates(start, 1)[0].getTime();
+    const weekOf = date => 1 + Math.floor((Date.parse(date) - monday) / 604800000);
+    const lastWeek = Math.min(maxWeeks, weekOf(end));
+    const week = weekOf(today);
+    if (today > end || week > lastWeek) return {kind:'break', today, studyYear, term, lastWeek};
+    return {kind:'lessons', studyYear, term, week, lastWeek, today};
   }
   let revision = 0;
   const buttons = ['ПН','ВТ','СР','ЧТ','ПТ','СБ','ВС'];
@@ -68,11 +75,9 @@
     if (!student?.studentID || !weekInfo) return null;
     return dates(starts.get(`${student.studentID}:${weekInfo.studyYear}:${weekInfo.term}`), weekInfo.week);
   }
-  function showExamWeek(today, offset) {
-    const values = dates(today, 1).map(day => new Date(day.getTime() + offset * 604800000));
+  function showCurrentDates(today) {
     revision++;
-    paint(values);
-    return values;
+    paint(dates(today, 1));
   }
-  window.unilinkScheduleDates={render,dates,showExamWeek,forStudent,setTerms,gradingPeriods:()=>gradingPeriods,phase,reset(){revision++;requests.clear();starts.clear();setTerms([]);paint(null);}};
+  window.unilinkScheduleDates={render,dates,showCurrentDates,maxWeeks,forStudent,setTerms,gradingPeriods:()=>gradingPeriods,phase,reset(){revision++;requests.clear();starts.clear();setTerms([]);paint(null);}};
 })();

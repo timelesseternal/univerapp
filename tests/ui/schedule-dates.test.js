@@ -9,7 +9,7 @@ function setup(){
   const ctx=vm.createContext({window:{},document:{createElement:element,getElementById(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);}}});
   vm.runInContext(source,ctx);return {api:ctx.window.unilinkScheduleDates,nodes};
 }
-test('the last teaching day, session and spring restart follow dated terms',()=>{
+test('the last teaching day, break and spring restart follow dated terms',()=>{
   const {api}=setup();
   api.setTerms([
     {studyYear:2026,term:1,periods:[{start:'2026-09-01',end:'2026-12-12'}]},
@@ -17,10 +17,25 @@ test('the last teaching day, session and spring restart follow dated terms',()=>
   ]);
   const cached={weekInfo:{studyYear:2026,term:1,week:15},semesterStart:'2026-09-01',semesterEnd:'2026-12-12'};
   assert.equal(api.phase(cached,'2026-12-12').week,15);
-  for(const date of ['2026-12-13','2026-12-14','2027-01-24']) assert.equal(api.phase(cached,date).kind,'exams');
+  for(const date of ['2026-12-13','2026-12-14','2027-01-24']) {
+    assert.equal(api.phase(cached,date).kind,'break');
+    assert.equal(api.phase(cached,date).lastWeek,15);
+  }
   const spring=api.phase(cached,'2027-01-25');
   assert.equal(spring.term,2);assert.equal(spring.week,1);assert.equal(spring.studyYear,2026);
   assert.equal(api.phase(cached,'2027-02-01').week,2);
+});
+test('an extended semester never creates week 16 and the weather week uses current dates',()=>{
+  const {api,nodes}=setup();
+  const entry={weekInfo:{studyYear:2026,term:1,week:15},semesterStart:'2026-09-01',semesterEnd:'2026-12-31'};
+  assert.equal(api.phase(entry,'2026-12-13').week,15);
+  const after=api.phase(entry,'2026-12-14');
+  assert.equal(after.kind,'break');
+  assert.equal(after.lastWeek,15);
+  api.showCurrentDates(after.today);
+  assert.equal(nodes.get('btn-ПН').children[1].textContent,'14');
+  assert.equal(nodes.get('btn-ВС').children[1].textContent,'20');
+  assert.equal(nodes.get('weekStepLabel').children.at(-1).textContent,'14.12–20.12');
 });
 test('calendar start anchors week twelve and handles year boundaries without using the current day',()=>{
   const {api}=setup();

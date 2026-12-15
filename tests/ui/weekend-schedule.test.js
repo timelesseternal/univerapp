@@ -37,6 +37,12 @@ test('empty Sunday never suggests Monday from the past loaded week',()=>{
   assert.match(container.innerHTML,/следующую неделю/);
   assert.doesNotMatch(container.innerHTML,/Прошлый понедельник/);
 });
+test('the last teaching week never suggests a nonexistent next week',()=>{
+  const {ctx,container}=setup('Воскресенье');
+  ctx.browsedWeekInfo.week=15;
+  ctx.renderSchedule(false);
+  assert.doesNotMatch(container.innerHTML,/следующую неделю/);
+});
 test('Saturday can suggest a real Sunday lesson',()=>{
   const {ctx,container}=setup('Суббота');
   ctx.SCHEDULE.Воскресенье=[{пара:'1',sub:'Воскресный предмет'}];
@@ -62,8 +68,7 @@ test('a saved Platonus week can glow after a failed refresh only on the matching
   vm.runInContext(datesSource,ctx);
   ctx.trueCurrentWeekInfo=null;
   ctx.userNavigatedWeek=false;
-  ctx.examWeekOffset=0;
-  ctx.updateWeekStepperUI=()=>ctx.window.unilinkScheduleDates.dates(ctx.timetableNow().date,1+ctx.examWeekOffset);
+  ctx.updateWeekStepperUI=()=>{};
   ctx.updateStatusBarAndLive=()=>{};
   vm.runInContext(source.slice(source.indexOf('  function schedulePhase('),source.indexOf('  async function currentTimetable(')),ctx);
   vm.runInContext(source.slice(source.indexOf('  let EXAMS_SCHEDULE'),source.indexOf('  let restoringLogin')),ctx);
@@ -87,16 +92,21 @@ test('a saved Platonus week can glow after a failed refresh only on the matching
   ctx.timetableNow=()=>realClock(new Date(2026,11,16,11,30));
   ctx.renderSchedule(false);
   assert.doesNotMatch(container.innerHTML,/lesson-live-aura|Текущая пара|Прошедший экзамен/);
-  assert.match(container.innerHTML,/На этот день экзаменов нет/);
+  assert.doesNotMatch(container.innerHTML,/экзамен|сессия|ближайшая пара/i);
   assert.match(container.innerHTML,/dayOffWeatherDetail/);
   ctx.selectedDay='Четверг';
   ctx.renderSchedule(false);
-  assert.match(container.innerHTML,/list-row/);
-  assert.match(container.innerHTML,/Экзамен по математике/);
-  assert.doesNotMatch(container.innerHTML,/dayOffWeatherDetail/);
-  ctx.examWeekOffset=1;
+  assert.match(container.innerHTML,/dayOffWeatherDetail/);
+  assert.doesNotMatch(container.innerHTML,/list-row|экзамен|сессия/i);
+  ctx.userNavigatedWeek=true;
+  ctx.selectedDay='Среда';
   ctx.renderSchedule(false);
-  assert.match(container.innerHTML,/На этот день экзаменов нет/);
+  assert.match(container.innerHTML,/Текущая пара/);
+  assert.doesNotMatch(container.innerHTML,/lesson-live-aura|dayOffWeatherDetail/);
+  ctx.selectedDay='Четверг';
+  ctx.renderSchedule(false);
+  assert.match(container.innerHTML,/пар не было/);
+  assert.doesNotMatch(container.innerHTML,/Сегодня без пар|ближайшая пара|экзамен/i);
 });
 
 test('schedule failure preserves saved lessons and does not claim an unloaded day is free',()=>{

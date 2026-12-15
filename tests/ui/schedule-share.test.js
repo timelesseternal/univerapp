@@ -85,6 +85,7 @@ test('snapshot uses the selected day and browsed week, sorts lessons and blocks 
   const app=readFileSync(new URL('../../assets/js/app.js',import.meta.url),'utf8');
   const getter=app.slice(app.indexOf('  function getScheduleShareSnapshot()'),app.indexOf('  function lessonTitleHtml'));
   const ctx=vm.createContext({platonusSession:true,browsedWeekInfo:{week:8,studyYear:2026,term:1},weekStepBusy:false,
+    userNavigatedWeek:false,schedulePhase:()=>({kind:'lessons'}),
     selectedDay:'Среда',SCHEDULE:{'Вторник':[{пара:1,sub:'Другой день'}],'Среда':[{пара:3,sub:'Третья'},{пара:1,sub:'Первая'}]},
     LESSON_TIMES:{1:{start:'09:00',end:'10:45'},3:{start:'13:10',end:'14:55'}},platonusStudent:{},
     studentGroup:()=> 'ИТ-23',lessonParts:item=>({name:item.sub,type:''}),formatRoomLabel:()=> 'Ауд. 423'});
@@ -93,5 +94,9 @@ test('snapshot uses the selected day and browsed week, sorts lessons and blocks 
   assert.equal(snapshot.week,8);assert.equal(snapshot.day,'Среда');
   assert.deepEqual(Array.from(snapshot.lessons,lesson=>lesson.name),['Первая','Третья']);
   assert.equal(snapshot.lessons[1].start,'13:10');
+  ctx.schedulePhase=()=>({kind:'break'});
+  assert.equal(ctx.getScheduleShareSnapshot(),null);
+  ctx.userNavigatedWeek=true;
+  assert.equal(ctx.getScheduleShareSnapshot().week,8);
   ctx.weekStepBusy=true;assert.equal(vm.runInContext('getScheduleShareSnapshot()',ctx),null);
 });

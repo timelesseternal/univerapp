@@ -75,31 +75,23 @@
     if ((!rk2.length && !average2.length) || !rk2.every(isBlank)) return [];
 
     const round = value => Math.round(value * 100) / 100;
-    const today = journalDate.format(new Date());
     const previous = new Set([...values(checkpoint, '1'), ...values(average, '1')].map(value => round(asNumber(value))));
     const marks = entry.groups.flatMap(group => group.marks)
       .filter(point => typeof point.mark === 'number' && inside(point, entry.periods[1]));
-    const copies = marks.filter(point => point.date === today && point.mark > 0 && previous.has(round(point.mark)));
+    const copies = marks.filter(point => point.date === entry.receivedDate && point.mark > 0 && previous.has(round(point.mark)));
     if (!copies.length) return [];
-    if (average2.every(value => isBlank(value) || asNumber(value) === 0)) {
-      return copies.length === marks.length ? copies : [];
-    }
-
-    // If RK2 already has grades, only withhold a single identifiable copy
-    // whose removal reconciles the table with the journal's reported average.
-    if (copies.length !== 1 || marks.length < 2) return [];
     const averages = average2.filter(value => !isBlank(value)).map(value => round(asNumber(value)));
-    const expected = averages[0];
-    if (!(expected > 0 && expected <= 100) || !averages.every(value => value === expected)) return [];
-    const total = marks.reduce((sum, point) => sum + point.mark, 0);
-    const withCopy = round(total / marks.length);
-    const withoutCopy = round((total - copies[0].mark) / (marks.length - 1));
-    return withoutCopy === expected && withCopy !== expected ? copies : [];
+    const reported = averages[0];
+    const displayedAverage = round(marks.reduce((sum, point) => sum + point.mark, 0) / marks.length);
+    // Keep the matching daily marks when the journal corroborates the full table.
+    return reported > 0 && reported === displayedAverage && averages.every(value => value === reported) ? [] : copies;
   }
   function periodsHtml(entry) {
     const unconfirmed = new Set(unconfirmedRk2Marks(entry));
     if (unconfirmed.size) entry = {...entry, groups:filterGroups(entry.groups, point => !unconfirmed.has(point))};
     const ready = !!entry.periods, selected = ready ? entry.selected : 'all';
+    const unconfirmedNote = unconfirmed.size && selected !== 'rk1'
+      ? '<p class="grade-period-note">Записи, совпавшие с итогами РК 1, скрыты до подтверждения в журнале РК 2.</p>' : '';
     const absenceNote = entry.groups.some(group => group.marks.some(point => point.mark === null && point.status === 'absent'))
       ? '<p class="grade-period-note">«н» — отсутствие на занятии. Эта отметка не входит в число оценок.</p>' : '';
     const count = predicate => entry.groups.reduce((total, group) => total + group.marks.filter(point => typeof point.mark === 'number' && predicate(point)).length, 0);
@@ -113,9 +105,9 @@
     const outside = point => !entry.periods.some(period => inside(point, period));
     const extra = entry.groups.reduce((total,group) => total + group.marks.filter(outside).length, 0);
     const section = period => `<section class="grade-period-section"><h3 class="grade-period-title">Оценки за период ${period.id === 'rk1' ? 'РК 1' : 'РК 2'}</h3><p class="grade-period-note">${rangeLabel(period)}</p>${groupsHtml(filterGroups(entry.groups, point => inside(point, period)))}</section>`;
-    if (selected === 'all') return tabs + absenceNote + groupsHtml(entry.groups);
+    if (selected === 'all') return tabs + absenceNote + unconfirmedNote + groupsHtml(entry.groups);
     const content = section(entry.periods.find(period => period.id === selected)) + (extra ? `<p class="grade-period-note">Ещё ${extra} записей вне границ периодов — в разделе «Все».</p>` : '');
-    return tabs + absenceNote + '<p class="grade-period-note">Разделено по датам академического календаря.</p>' + content;
+    return tabs + absenceNote + unconfirmedNote + '<p class="grade-period-note">Разделено по датам академического календаря.</p>' + content;
   }
   function paintGroups(body, entry, feedback = '') {
     paint(body, periodsHtml(entry) + feedback);
@@ -193,6 +185,7 @@
           const html = groupsHtml(data?.groups);
           if (revision !== epoch) return;
           entry.html = html; entry.at = Date.now();
+          entry.receivedDate = journalDate.format(new Date(entry.at));
           entry.groups = data.groups;
         }).finally(() => { entry.work = null; });
     }
