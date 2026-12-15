@@ -20,7 +20,8 @@ function setup() {
     renderSchedule() { views.push(JSON.parse(JSON.stringify(context.SCHEDULE))); },
     console: { error() {} },
     document: { getElementById(id) {
-      if (!elements.has(id)) elements.set(id, { disabled: false, classList: { toggle() {},add() {} } });
+      if (!elements.has(id)) elements.set(id, { disabled: false, classList: { toggle() {},add() {} },
+        dataset:{}, removeAttribute(){delete this.dataset.pending;}, focus(){}, replaceChildren(...items){this.options=items;} });
       return elements.get(id);
     } },
   });
@@ -29,6 +30,74 @@ function setup() {
   vm.runInContext(app.slice(app.indexOf('  function updateWeekStepperUI('), app.indexOf('  function updateStatusBarAndLive(')), context);
   return { context, storage, views, calls, elements };
 }
+
+function periodPicker() {
+  const ui = setup(), ctx = ui.context;
+  ctx.Option = class { constructor(text, value){ this.text=text; this.value=String(value); } };
+  vm.runInContext(fs.readFileSync(new URL('../../assets/js/schedule-dates.js', import.meta.url),'utf8'),ctx);
+  const dates = ctx.window.unilinkScheduleDates;
+  dates.render = dates.showCurrentDates = () => {};
+  dates.setPeriods({selectedStudyYear:2026,selectedTerm:1,studyYearTermMap:{2025:[1,-1],2026:[1,2,-1,-2]}});
+  ctx.schedulePhase = () => ({kind:'break',studyYear:2026,term:1,lastWeek:15,today:'2026-12-15'});
+  ctx.trueCurrentWeekInfo = ctx.browsedWeekInfo = info(15);
+  ctx.trueCurrentSchedule = {};ctx.trueCurrentLessonTimes = {};
+  ctx.liveScheduleWeekInfo = {selectedStudyYear:2026,selectedTerm:1,selectedWeek:15};
+  ctx.currentSection='schedule';ctx.realTodayName='Вторник';ctx.selectDay=()=>{};
+  vm.runInContext(app.slice(app.indexOf('  function jumpToToday('),app.indexOf('  const refreshingTabs')),ctx);
+  ctx.updateWeekStepperUI();
+  return {...ui,year:ui.elements.get('scheduleYear'),term:ui.elements.get('scheduleTerm')};
+}
+
+test('picker requests the selected academic period only, honours its weeks, and leaves the journal on the real term',async()=>{
+  const {context:ctx,year,term,calls,elements}=periodPicker();
+  assert.equal(term.value,'');
+  assert.equal(year.value,'2026');
+  year.value='2025';ctx.changeScheduleYear();
+  assert.deepEqual(Array.from(term.options,o=>o.value),['','1','-1']);
+  assert.equal(calls.length,0);
+  ctx.platonusFetch=async path=>{
+    calls.push(path);
+    return {...emptyResponse(),selectedStudyYear:2025,selectedTerm:-1,selectedWeek:calls.length,weekList:[1,2]};
+  };
+  term.value='-1';await ctx.changeScheduleTerm();
+  assert.match(calls[0],/year=2025&term=-1&week=1$/);
+  assert.equal(term.value,'-1');
+  await ctx.stepWeek(1);await ctx.stepWeek(1);
+  assert.equal(calls.length,2);assert.equal(elements.get('weekNextBtn').disabled,true);
+  assert.equal(ctx.browsedWeekInfo.week,2);
+  assert.equal(ctx.liveScheduleWeekInfo.selectedTerm,1);
+  ctx.jumpToToday();
+  assert.equal(year.value,'2026');assert.equal(term.value,'');
+  assert.equal(elements.get('weekStepLabel').textContent,'Эта неделя');
+});
+
+test('switching back to the active term restores its real week instead of fetching week one',async()=>{
+  const {context:ctx,term,calls,elements}=periodPicker();
+  ctx.schedulePhase=()=>({kind:'lessons',studyYear:2026,term:1,week:15,lastWeek:15});
+  ctx.platonusFetch=async path=>{calls.push(path);return {...emptyResponse(),selectedTerm:2,selectedWeek:1};};
+  term.value='2';await ctx.changeScheduleTerm();
+  assert.equal(ctx.browsedWeekInfo.term,2);
+  assert.equal(ctx.browsedWeekInfo.week,1);
+  term.value='1';await ctx.changeScheduleTerm();
+  assert.equal(ctx.userNavigatedWeek,false);
+  assert.equal(elements.get('weekStepLabel').textContent,'Неделя 15');
+  assert.equal(term.value,'1');assert.equal(calls.length,1);
+});
+
+test('a failed term change restores the old selectors and Today cancels an in-flight switch',async()=>{
+  const {context:ctx,year,term,elements}=periodPicker();
+  ctx.platonusFetch=async()=>{throw Error('timeout');};
+  term.value='2';await ctx.changeScheduleTerm();
+  assert.equal(ctx.userNavigatedWeek,false);assert.equal(term.value,'');
+  assert.equal(year.disabled,false);assert.match(elements.get('schedulePeriodStatus').textContent,/Не удалось/);
+  let finish;
+  ctx.platonusFetch=()=>new Promise(resolve=>{finish=resolve;});
+  term.value='2';const pending=ctx.changeScheduleTerm();await new Promise(setImmediate);
+  assert.equal(term.disabled,true);ctx.jumpToToday();
+  finish({...emptyResponse(),selectedTerm:2,selectedWeek:1});await pending;
+  assert.equal(ctx.browsedWeekInfo.term,1);assert.equal(ctx.userNavigatedWeek,false);
+  assert.equal(elements.get('schedulePeriodStatus').textContent,'');
+});
 
 test('the weather screen goes back to week 15 and Today restores the current calendar without requesting week 16',async()=>{
   const {context:ctx,calls,elements}=setup();

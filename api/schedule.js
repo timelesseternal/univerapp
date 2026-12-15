@@ -88,10 +88,15 @@ function validateSchedule(data) {
   return data;
 }
 
+function scheduleTerm(value) {
+  return queryInteger(value, 0, 12) || [-1, -2, '-1', '-2'].includes(value);
+}
+
 function matchesRequestedPeriod(data, requested) {
   return [['selectedStudyYear', 'studyYear'], ['selectedTerm', 'term'], ['selectedWeek', 'week']]
     .every(([selected, key]) => requested[key] === undefined || data[selected] == null
-      || queryInteger(data[selected], 0) && Number(data[selected]) === requested[key]);
+      || (key === 'term' ? scheduleTerm(data[selected]) : queryInteger(data[selected], 0))
+        && Number(data[selected]) === requested[key]);
 }
 
 export default async function handler(req, res) {
@@ -112,7 +117,7 @@ export default async function handler(req, res) {
   }
 
   if ((year !== undefined && !queryInteger(year, 1900, 2200))
-    || (term !== undefined && !queryInteger(term, 0, 12))
+    || (term !== undefined && !scheduleTerm(term))
     || (week !== undefined && !queryInteger(week, 0, 60))) {
     res.status(400).json({ error: 'invalid_params' });
     return;
@@ -164,7 +169,7 @@ export default async function handler(req, res) {
       week: Math.max(1, Number(rawSelectedWeek)),
     };
     const hasRetryValues =
-      queryInteger(studyYear, 1900, 2200) && queryInteger(term, 0, 12) && queryInteger(rawSelectedWeek, 0, 60);
+      queryInteger(studyYear, 1900, 2200) && scheduleTerm(term) && queryInteger(rawSelectedWeek, 0, 60);
 
     const retryStudentID = firstData?.studentID ?? studentID;
     if (hasRetryValues && queryInteger(retryStudentID, 1)) {
@@ -199,6 +204,14 @@ export default async function handler(req, res) {
       secondData.selectedTerm ??= retryOverrides.term;
       secondData.selectedWeek ??= retryOverrides.week;
       secondData.studentID ??= retryStudentID;
+      // calculate can omit the selectors and the dates supplied by initial.
+      for (const key of ['studyYearList', 'studyYearTermMap']) secondData[key] ??= firstData[key];
+      if (Number(firstData.selectedStudyYear) === retryOverrides.studyYear) {
+        secondData.termList ??= firstData.termList;
+        if (Number(firstData.selectedTerm) === retryOverrides.term) {
+          for (const key of ['weekList', 'startSemesterPeriod', 'finishSemesterPeriod']) secondData[key] ??= firstData[key];
+        }
+      }
       secondData._debug = { retried: true, retryOverrides, rawSelectedWeek, secondHasLessons: hasAnyLesson(secondData) };
       res.status(200).json(secondData);
       return;

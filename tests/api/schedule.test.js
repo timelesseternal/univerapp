@@ -7,6 +7,30 @@ const session = Buffer.from(JSON.stringify({ sid: 'sid', token: 'token', cookie:
 const emptyWeek = () => ({ selectedStudyYear: 2026, selectedTerm: 1, selectedWeek: 7, timetable: { days: {} } });
 const response = () => ({ headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(code) { this.code = code; return this; }, json(body) { this.body = body; } });
 
+test('additional schedule terms retain their sign, reject malformed input and mismatched responses', async t => {
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async(_,options)=>{
+    const {term}=JSON.parse(options.body);calls.push(term);
+    return Response.json({...emptyWeek(),selectedTerm:calls.length===3?1:term});
+  });
+  for (const [term,expected] of [['-1',200],['-2',200],['-1',502],['-3',400],[['-1'],400],['-1.0',400]]) {
+    const res=response();
+    await handler({headers:sessionHeaders(session),query:{studentID:'7',year:'2026',week:'7',term}},res);
+    assert.equal(res.code,expected);
+  }
+  assert.deepEqual(calls,[-1,-2,-1]);
+});
+
+test('an empty-week retry keeps the initial list of periods and teaching dates',async t=>{
+  const meta={studyYearTermMap:{2026:[1,2,-1,-2]},weekList:[1,2,3,4,5,6,7],startSemesterPeriod:'2026-09-01'};
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async()=>Response.json(++calls===1?{...emptyWeek(),...meta}:emptyWeek()));
+  const res=response();
+  await handler({headers:sessionHeaders(session),query:{studentID:7}},res);
+  assert.equal(res.code,200);
+  for(const [key,value] of Object.entries(meta)) assert.deepEqual(res.body[key],value);
+});
+
 test('a failed schedule retry is never returned as a confirmed empty week', async t => {
   for (const failure of [401, 403, 503, 'timeout', 'invalid_json', 'invalid_shape']) {
     await t.test(String(failure), async t => {

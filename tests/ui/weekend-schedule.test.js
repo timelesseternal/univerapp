@@ -105,7 +105,7 @@ test('a saved Platonus week can glow after a failed refresh only on the matching
   assert.doesNotMatch(container.innerHTML,/lesson-live-aura|dayOffWeatherDetail/);
   ctx.selectedDay='Четверг';
   ctx.renderSchedule(false);
-  assert.match(container.innerHTML,/пар не было/);
+  assert.match(container.innerHTML,/Четверг: пар нет/);
   assert.doesNotMatch(container.innerHTML,/Сегодня без пар|ближайшая пара|экзамен/i);
 });
 
@@ -126,7 +126,7 @@ test('schedule failure preserves saved lessons and does not claim an unloaded da
 test('Sunday selection clears the previous today marker',()=>{
   const marked=new Set(['СБ']);
   const ctx=vm.createContext({Date:class extends Date {constructor(...args){super(...(args.length ? args : [2026,10,22,1,0]));}},selectedDay:'Суббота',realTodayName:'Суббота',
-    getShortDayName:()=> 'ВС',document:{querySelectorAll:()=>[{classList:{remove:()=>marked.delete('СБ')}}],
+    userNavigatedWeek:false,getShortDayName:()=> 'ВС',document:{querySelectorAll:()=>[{classList:{remove:()=>marked.delete('СБ')}}],
       getElementById:id=>({classList:{add:()=>marked.add(id.slice(4))}})}});
   vm.runInContext(source.slice(source.indexOf('  const DAY_NAMES_BY_INDEX'),source.indexOf('  function getShortDayName(')),ctx);
   vm.runInContext('detectToday(true);',ctx);

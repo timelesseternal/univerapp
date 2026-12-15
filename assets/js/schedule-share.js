@@ -58,7 +58,8 @@
     text('uniq.', 52, 78, 29, 800);
     ctx.textAlign = 'right'; text('РАСПИСАНИЕ ДЛЯ ДРУГА', 848, 76, 17, 800); ctx.textAlign = 'left';
     text(model.day, 52, 160, 50, 800);
-    text(`Неделя ${model.week} · ${model.term} семестр · ${model.year}–${Number(model.year) + 1}`, 52, 208, 24);
+    const period = model.term < 0 ? `Доп. период ${-model.term}` : `${model.term} семестр`;
+    text(`Неделя ${model.week} · ${period} · ${model.year}–${Number(model.year) + 1}`, 52, 208, 24);
     let y = 258;
     for (const row of rows) {
       ctx.fillStyle = 'rgba(36,27,56,.16)'; ctx.fillRect(52, y, 796, 1);

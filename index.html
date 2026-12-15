@@ -161,7 +161,11 @@
         <button class="today-btn" id="todayBtn" data-action="jumpToToday()" aria-label="Перейти к сегодняшнему дню">Сегодня</button>
       </div>
 
-
+      <div class="schedule-period" id="schedulePeriod" role="group" aria-label="Академический период" hidden>
+        <label><select id="scheduleYear" aria-label="Учебный год"></select></label>
+        <label><select id="scheduleTerm" aria-label="Академический период"></select></label>
+      </div>
+      <div class="schedule-period-status" id="schedulePeriodStatus" role="status"></div>
       <div class="schedule-week-tools">
       <div class="week-stepper" id="weekStepper">
         <button class="week-step-btn" id="weekPrevBtn" data-action="stepWeek(-1)" aria-label="Предыдущая неделя"><svg aria-hidden="true" class="ui-icon action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="m14 6-6 6 6 6"/></svg></button>

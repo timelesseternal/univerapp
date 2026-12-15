@@ -27,7 +27,7 @@ function setup() {
         add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name),
         toggle(name, state) { if (state) classes.add(name); else classes.delete(name); },
       },
-      setAttribute() {},
+      setAttribute() {}, removeAttribute() {},
     };
   }
   const document = {

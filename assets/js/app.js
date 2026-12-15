@@ -240,6 +240,7 @@ if ('serviceWorker' in navigator) {
     SCHEDULE = entry.schedule;
     LESSON_TIMES = entry.lessonTimes;
     browsedWeekInfo = normWeekInfo(entry.weekInfo);
+    if (userNavigatedWeek) return; // Browsing an archive must not switch the journal or course materials.
     liveScheduleWeekInfo = {
       selectedTerm: entry.weekInfo.term,
       selectedStudyYear: entry.weekInfo.studyYear,
@@ -338,12 +339,13 @@ if ('serviceWorker' in navigator) {
       };
     }
     if (!Number.isSafeInteger(weekInfo.studyYear) || weekInfo.studyYear < 1900 || weekInfo.studyYear > 2200
-      || !Number.isSafeInteger(weekInfo.term) || weekInfo.term < 0 || weekInfo.term > 12
+      || !Number.isSafeInteger(weekInfo.term) || weekInfo.term < -2 || weekInfo.term > 12
       || !Number.isSafeInteger(weekInfo.week) || weekInfo.week < 1 || weekInfo.week > 60) {
       throw new Error('schedule_period_unavailable');
     }
 
-    return { schedule, lessonTimes, weekInfo, semesterStart: data.startSemesterPeriod, semesterEnd: data.finishSemesterPeriod };
+    const weeks = window.unilinkScheduleDates?.weekNumbers?.(data.weekList);
+    return { schedule, lessonTimes, weekInfo, weeks, semesterStart: data.startSemesterPeriod, semesterEnd: data.finishSemesterPeriod };
   }
 
   // One request per account/week, shared by navigation and background warming.
@@ -461,6 +463,7 @@ if ('serviceWorker' in navigator) {
     if (!cache || !cache.meta) return;
     const meta = cache.meta;
     if (meta.gradingPeriods) window.unilinkScheduleDates?.setTerms(meta.gradingPeriods);
+    if (meta.schedulePeriods) window.unilinkScheduleDates?.setPeriods?.({studyYearTermMap:meta.schedulePeriods});
 
     if (meta.student) platonusStudent = meta.student;
 
@@ -471,7 +474,7 @@ if ('serviceWorker' in navigator) {
     }
     if (cache.umkd !== undefined) liveUmkdData = cache.umkd;
 
-    const savedWeek = cache.scheduleEntry || cache.trueCurrentEntry;
+    const savedWeek = cache.trueCurrentEntry || cache.scheduleEntry;
     if (savedWeek) {
       applyWeekCacheEntry(savedWeek);
       const key = weekCacheKey(browsedWeekInfo.studyYear, browsedWeekInfo.term, browsedWeekInfo.week);
@@ -492,7 +495,8 @@ if ('serviceWorker' in navigator) {
   async function saveCachedStudentData() {
     if (!platonusSession || offlineStudyMode) return;
     window.unilinkStudy?.bind(platonusStudent, localCacheKey('academic'));
-    const savedWeek = browsedWeekInfo && weekScheduleCache[weekCacheKey(browsedWeekInfo.studyYear, browsedWeekInfo.term, browsedWeekInfo.week)];
+    const current = trueCurrentWeekInfo || (!userNavigatedWeek && browsedWeekInfo);
+    const savedWeek = current && weekScheduleCache[weekCacheKey(current.studyYear, current.term, current.week)];
     window.unilinkStudy?.save({student:platonusStudent,scheduleEntry:savedWeek,exams:EXAMS_SCHEDULE,examsAt:examsUpdatedAt});
     const generation = authGeneration;
     // Разбито на несколько маленьких ключей вместо одного большого блока:
@@ -504,7 +508,8 @@ if ('serviceWorker' in navigator) {
     const metaPayload = {
       student: platonusStudent,
       scheduleWeekInfo: liveScheduleWeekInfo,
-      browsedWeekInfo: browsedWeekInfo,
+      browsedWeekInfo: current || null,
+      schedulePeriods: window.unilinkScheduleDates?.periods?.(),
       trueCurrentWeekInfo: trueCurrentWeekInfo,
       journalPeriod: journalSnapshot && liveJournalData?.length ? journalSnapshot.key.split('-').slice(-2).map(Number) : null,
       journalAt: journalSnapshot?.dataAt ?? journalSnapshot?.at,
@@ -758,6 +763,9 @@ if ('serviceWorker' in navigator) {
     scheduleLoadFailed = false;
     liveLoadInFlight = false;
     weekStepBusy = false;
+    document.getElementById('schedulePeriod').hidden = true;
+    document.getElementById('scheduleYear').removeAttribute('data-pending');
+    document.getElementById('schedulePeriodStatus').textContent = '';
     selectedUmkdSubject = null;
     lastRenderedScreenKey = '';
     document.getElementById('cityModal').classList.remove('active');
@@ -1356,6 +1364,7 @@ if ('serviceWorker' in navigator) {
     const calendar = await (cachedId === id && earlyCalendar ? earlyCalendar : loadCalendar());
     ensureAuthGeneration(generation);
     if (calendar) window.unilinkScheduleDates.setTerms(calendar.gradingPeriods);
+    window.unilinkScheduleDates.setPeriods?.(data);
     const phase = data?.startSemesterPeriod && data?.finishSemesterPeriod
       ? window.unilinkScheduleDates.phase({weekInfo:{studyYear:Number(data.selectedStudyYear),term:Number(data.selectedTerm)},
           semesterStart:data.startSemesterPeriod,semesterEnd:data.finishSemesterPeriod})
@@ -1364,6 +1373,8 @@ if ('serviceWorker' in navigator) {
       const matches = Number(data?.selectedWeek) === phase.week && Number(data?.selectedTerm) === phase.term
         && Number(data?.selectedStudyYear) === phase.studyYear;
       const schedule = matches ? data : await platonusFetch(`/api/schedule?studentID=${id}&year=${phase.studyYear}&term=${phase.term}&week=${phase.week}`);
+      ensureAuthGeneration(generation);
+      if (!data?.studyYearTermMap && schedule.studyYearTermMap) window.unilinkScheduleDates.setPeriods?.(schedule);
       return {...schedule, selectedWeek:phase.week, defaultSelectedWeek:phase.week, selectedTerm:phase.term,
         defaultSelectedTerm:phase.term, selectedStudyYear:phase.studyYear, defaultSelectedStudyYear:phase.studyYear};
     }
@@ -2054,7 +2065,7 @@ if ('serviceWorker' in navigator) {
   }
 
   function buildDayOffScreen(dayName, archived = false) {
-    if (archived) return `<div class="notice-panel"><div class="notice-title">${escapeHtml(dayName)}: пар не было</div></div>`;
+    if (archived) return `<div class="notice-panel"><div class="notice-title">${escapeHtml(dayName)}: пар нет</div></div>`;
     const hint = getUpcomingHintInLoadedWeek(dayName);
     const isActuallyToday = dayName === realTodayName && isViewingTrueCurrentWeek();
     const title = isActuallyToday ? 'Сегодня без пар' : `${dayName}: пар нет`;
@@ -2119,6 +2130,7 @@ if ('serviceWorker' in navigator) {
     if (resetSelected) selectedDay = realTodayName;
 
     document.querySelectorAll('.day-btn.is-today').forEach(button => button.classList.remove('is-today'));
+    if (userNavigatedWeek && (schedulePhase()?.kind === 'break' || !isViewingTrueCurrentWeek())) return;
     const shortName = getShortDayName(realTodayName);
     if (shortName) {
       const todayBtnEl = document.getElementById(`btn-${shortName}`);
@@ -2148,6 +2160,7 @@ if ('serviceWorker' in navigator) {
     const nextBtn = document.getElementById('weekNextBtn');
     if (!label) return;
     const phase = window.unilinkScheduleDates?.phase && schedulePhase();
+    updatePeriodPicker(phase);
     if (phase?.kind === 'break' && !userNavigatedWeek) {
       label.textContent = 'Эта неделя';
       label.classList.add('is-current');
@@ -2156,20 +2169,87 @@ if ('serviceWorker' in navigator) {
       if (nextBtn) nextBtn.disabled = true;
       return;
     }
-    window.unilinkScheduleDates?.render({weekInfo:browsedWeekInfo,student:platonusStudent,
-      calendar:()=>window.univerAcademic.loadCalendar({student:platonusStudent,fetch:platonusFetch})});
-
     if (browsedWeekInfo && browsedWeekInfo.week !== undefined && browsedWeekInfo.week !== null) {
       const displayWeek = browsedWeekInfo.week;
       label.textContent = `Неделя ${displayWeek}`;
       label.classList.toggle('is-current', phase?.kind !== 'break' && isViewingTrueCurrentWeek());
-      if (prevBtn) prevBtn.disabled = weekStepBusy || displayWeek <= 1;
-      if (nextBtn) nextBtn.disabled = weekStepBusy || displayWeek >= (phase?.lastWeek ?? MAX_TERM_WEEKS);
+      if (prevBtn) prevBtn.disabled = weekStepBusy || !adjacentWeek(-1, phase);
+      if (nextBtn) nextBtn.disabled = weekStepBusy || !adjacentWeek(1, phase);
     } else {
       label.textContent = 'Неделя —';
       if (prevBtn) prevBtn.disabled = true;
       if (nextBtn) nextBtn.disabled = true;
     }
+    const info = browsedWeekInfo;
+    const entry = info && weekScheduleCache[weekCacheKey(info.studyYear, info.term, info.week)];
+    window.unilinkScheduleDates?.render({weekInfo:info,student:platonusStudent,semesterStart:entry?.semesterStart,
+      calendar:()=>window.univerAcademic.loadCalendar({student:platonusStudent,fetch:platonusFetch})});
+  }
+
+  let weekNavigationId = 0;
+  function adjacentWeek(delta, phase) {
+    const {studyYear, term, week} = browsedWeekInfo;
+    const entry = weekScheduleCache[weekCacheKey(studyYear, term, week)];
+    const limit = phase?.studyYear === studyYear && phase.term === term ? phase.lastWeek ?? MAX_TERM_WEEKS : MAX_TERM_WEEKS;
+    const weeks = window.unilinkScheduleDates?.weekNumbers?.(entry?.weeks);
+    if (weeks?.length) return delta > 0 ? weeks.find(n => n > week && n <= limit) : weeks.filter(n => n < week).at(-1);
+    const next = Number(week) + delta;
+    return next >= 1 && next <= limit ? next : null;
+  }
+
+  function fillScheduleTerms(year, selected) {
+    const select = document.getElementById('scheduleTerm');
+    const terms = window.unilinkScheduleDates.periods()[year] || [];
+    const options = terms.map(term => new Option(term < 0 ? `Доп. период ${-term}` : `${term} семестр`, term));
+    if (selected == null) {
+      const placeholder = new Option('Акад. период', '');
+      placeholder.disabled = true;
+      options.unshift(placeholder);
+    }
+    select.replaceChildren(...options);
+    select.value = selected == null ? '' : String(selected);
+  }
+
+  function updatePeriodPicker(phase) {
+    const periods = window.unilinkScheduleDates?.periods?.();
+    if (!periods) return;
+    const picker = document.getElementById('schedulePeriod');
+    const year = document.getElementById('scheduleYear');
+    const term = document.getElementById('scheduleTerm');
+    const years = Object.keys(periods).sort().reverse();
+    picker.hidden = !years.length || !platonusStudent?.studentID;
+    year.disabled = term.disabled = weekStepBusy;
+    if (picker.hidden || weekStepBusy || (year.dataset.pending && periods[year.value])) return;
+    const current = browsedWeekInfo || phase;
+    const selectedYear = periods[current?.studyYear] ? current.studyYear : Number(years[0]);
+    const auto = phase?.kind === 'break' && !userNavigatedWeek;
+    year.replaceChildren(...years.map(y => new Option(`${y}–${Number(y)+1}`, y)));
+    year.value = String(selectedYear);
+    const selectedTerm = !auto && selectedYear === current?.studyYear && periods[selectedYear].includes(current.term)
+      ? current.term : null;
+    fillScheduleTerms(selectedYear, selectedTerm);
+  }
+
+  function changeScheduleYear() {
+    const year = document.getElementById('scheduleYear');
+    year.dataset.pending = 'true';
+    fillScheduleTerms(Number(year.value), null);
+    document.getElementById('schedulePeriodStatus').textContent = 'Выберите академический период';
+    document.getElementById('scheduleTerm').focus();
+  }
+
+  async function changeScheduleTerm() {
+    const year = Number(document.getElementById('scheduleYear').value);
+    const value = document.getElementById('scheduleTerm').value;
+    const term = Number(value);
+    if (!value || weekStepBusy || !platonusStudent?.studentID || !window.unilinkScheduleDates.periods()[year]?.includes(term)) return;
+    const phase = schedulePhase();
+    const current = phase?.kind === 'lessons' && phase.studyYear === year && phase.term === term;
+    if (current && trueCurrentWeekInfo?.studyYear === year && trueCurrentWeekInfo.term === term && trueCurrentWeekInfo.week === phase.week) {
+      jumpToToday();
+      return;
+    }
+    await openScheduleWeek(year, term, current ? phase.week : 1);
   }
 
   // Тихо обновляет неделю в фоне (без спиннера): если пользователь всё ещё
@@ -2210,67 +2290,52 @@ if ('serviceWorker' in navigator) {
     const phase = window.unilinkScheduleDates?.phase && schedulePhase();
     const fromWeather = phase?.kind === 'break' && !userNavigatedWeek;
     if (fromWeather ? delta !== -1 || !phase.lastWeek : !browsedWeekInfo) return;
-    const generation = authGeneration;
-    const nextWeekRaw = fromWeather ? phase.lastWeek : Number(browsedWeekInfo.week) + delta;
-    if (nextWeekRaw < 1 || nextWeekRaw > (phase?.lastWeek ?? MAX_TERM_WEEKS)) return;
-
-    haptic('light');
+    const next = fromWeather ? phase.lastWeek : adjacentWeek(delta, phase);
+    if (!next) return;
     const {studyYear, term} = fromWeather ? phase : browsedWeekInfo;
-    const key = weekCacheKey(studyYear, term, nextWeekRaw);
+    return openScheduleWeek(studyYear, term, next);
+  }
 
-    const memCached = weekScheduleCache[key];
-    if (memCached) {
-      userNavigatedWeek = true;
-      applyWeekCacheEntry(memCached);
-      detectToday();
-      updateStatusBarAndLive();
-      updateWeekStepperUI();
-      renderSchedule();
-      refreshWeekInBackground(studyYear, term, nextWeekRaw);
-      return;
-    }
-
-    // Lock before storage awaits, so rapid taps cannot launch duplicate steps.
+  async function openScheduleWeek(studyYear, term, week) {
+    haptic('light');
+    const generation = authGeneration;
+    const navigation = ++weekNavigationId;
+    const active = () => generation === authGeneration && navigation === weekNavigationId;
+    const key = weekCacheKey(studyYear, term, week);
+    const status = document.getElementById('schedulePeriodStatus');
+    document.getElementById('scheduleYear').removeAttribute('data-pending');
+    status.textContent = '';
     weekStepBusy = true;
     updateWeekStepperUI();
-    const persisted = await loadPersistedWeekEntry(key);
-    if (generation !== authGeneration) return;
-    if (persisted) {
-      weekStepBusy = false;
-      userNavigatedWeek = true;
-      weekScheduleCache[key] = persisted;
-      applyWeekCacheEntry(persisted);
-      detectToday();
-      updateStatusBarAndLive();
-      updateWeekStepperUI();
-      renderSchedule();
-      refreshWeekInBackground(studyYear, term, nextWeekRaw);
-      return;
-    }
-
-    if (navigator.onLine === false || offlineStudyMode) {
-      weekStepBusy = false;
-      updateWeekStepperUI();
-      return;
-    }
-
-    weekStepBusy = true;
-    updateWeekStepperUI();
-
     try {
-      const entry = await requestWeekEntry(studyYear, term, nextWeekRaw);
-      if (generation !== authGeneration) return;
-      cacheWeekEntry(entry);
+      let entry = weekScheduleCache[key] || await loadPersistedWeekEntry(key);
+      if (!active()) return;
+      const cached = !!entry;
+      const online = navigator.onLine !== false && !offlineStudyMode;
+      if (!entry) {
+        if (!online) {
+          status.textContent = 'Эта неделя не сохранена. Подключитесь к интернету.';
+          return;
+        }
+        status.textContent = 'Загружаем расписание…';
+        entry = await requestWeekEntry(studyYear, term, week);
+        if (!active()) return;
+        cacheWeekEntry(entry);
+        status.textContent = '';
+      }
       userNavigatedWeek = true;
       applyWeekCacheEntry(entry);
       detectToday();
       updateStatusBarAndLive();
       renderSchedule();
-      saveCachedStudentData();
+      if (cached && online) refreshWeekInBackground(studyYear, term, week);
+      if (!cached) saveCachedStudentData();
     } catch (err) {
+      if (!active()) return;
+      status.textContent = 'Не удалось загрузить расписание. Повторите выбор.';
       console.error('Failed to load week', err);
     } finally {
-      if (generation === authGeneration) {
+      if (active()) {
         weekStepBusy = false;
         updateWeekStepperUI();
       }
@@ -2287,7 +2352,7 @@ if ('serviceWorker' in navigator) {
     if (phase?.kind === 'break') {
       const today = !userNavigatedWeek && selectedDay === DAY_NAMES_BY_INDEX[new Date(phase.today).getUTCDay()];
       statusText.innerHTML = `<span class="masthead-eyebrow">${today ? 'Сегодня' : ''}</span><span class="masthead-headline">${selectedDay}</span>`;
-      badgeEl.textContent = userNavigatedWeek ? 'Прошедшая неделя' : 'Занятий нет';
+      badgeEl.textContent = userNavigatedWeek ? 'Выбранная неделя' : 'Занятий нет';
       badgeEl.classList.remove('pulse-live');
       todayBtn.style.display = today ? 'none' : 'flex';
       return;
@@ -2297,6 +2362,12 @@ if ('serviceWorker' in navigator) {
     todayBtn.style.display = isTodaySelected ? 'none' : 'flex';
 
     statusText.innerHTML = `<span class="masthead-eyebrow">${isTodaySelected ? 'Сегодня' : ''}</span><span class="masthead-headline">${selectedDay}</span>`;
+    if (userNavigatedWeek && (trueCurrentWeekInfo?.studyYear !== browsedWeekInfo?.studyYear
+        || trueCurrentWeekInfo?.term !== browsedWeekInfo?.term)) {
+      badgeEl.textContent = 'Выбранная неделя';
+      badgeEl.classList.remove('pulse-live');
+      return;
+    }
 
     // "Идёт пара сейчас" всегда считаем по настоящей текущей неделе
     // (trueCurrentSchedule), а не по той, что сейчас просматривается
@@ -2357,14 +2428,19 @@ if ('serviceWorker' in navigator) {
 
   function jumpToToday() {
     haptic('light');
+    weekNavigationId++;
+    weekStepBusy = false;
+    document.getElementById('scheduleYear').removeAttribute('data-pending');
+    document.getElementById('schedulePeriodStatus').textContent = '';
     userNavigatedWeek = false;
     if (currentSection !== 'schedule') switchSection('schedule');
     if (trueCurrentWeekInfo && !isViewingTrueCurrentWeek()) {
       SCHEDULE = trueCurrentSchedule;
       LESSON_TIMES = trueCurrentLessonTimes;
       browsedWeekInfo = { ...trueCurrentWeekInfo };
-      updateWeekStepperUI();
     }
+    detectToday();
+    updateWeekStepperUI();
     selectDay(realTodayName, null, true);
   }
 
@@ -2567,8 +2643,9 @@ if ('serviceWorker' in navigator) {
     if (lessons.length === 0) {
       const screenKey = `${selectedDay}|${weekKey}|off`;
       lastRenderedScreenKey = screenKey;
-      const html = buildDayOffScreen(selectedDay, phase?.kind === 'break');
-      swapContent(container, html, animate, phase?.kind === 'break' ? undefined : fillDayOffWeather);
+      const otherPeriod = phase && (phase.kind === 'break' || phase.studyYear !== browsedWeekInfo?.studyYear || phase.term !== browsedWeekInfo?.term);
+      const html = buildDayOffScreen(selectedDay, otherPeriod);
+      swapContent(container, html, animate, otherPeriod ? undefined : fillDayOffWeather);
       return;
     }
 
@@ -3077,6 +3154,8 @@ if ('serviceWorker' in navigator) {
   }
 
   document.addEventListener('DOMContentLoaded', async () => {
+    document.getElementById('scheduleYear').addEventListener('change', changeScheduleYear);
+    document.getElementById('scheduleTerm').addEventListener('change', changeScheduleTerm);
     authStorageWork = Promise.all(['platonus_session', 'platonus_login', 'platonus_password'].map(csRemove));
 
     const savedAccent = lsSafe(() => localStorage.getItem('user_accent'), null) || 'default';
@@ -3122,7 +3201,7 @@ if ('serviceWorker' in navigator) {
     let breakGeneration = null;
     const checkStudyChanges = async () => {
       if (studyCheckBusy || document.hidden || !platonusSession || offlineStudyMode || navigator.onLine === false || liveLoadInFlight) return;
-      const info = browsedWeekInfo;
+      const info = trueCurrentWeekInfo || browsedWeekInfo;
       if (currentSection === 'grades') return;
       studyCheckBusy = true;
       try {
@@ -3130,11 +3209,14 @@ if ('serviceWorker' in navigator) {
         if (phase?.kind === 'break' && breakGeneration === authGeneration && Date.now() - lastBreakRefresh < 300000) {
           // Between terms only the grade journal needs minute polling.
           if (platonusStudent) await refreshGrades();
-        } else if (!info || (phase && (phase.kind === 'break' || phase.term !== info.term || phase.studyYear !== info.studyYear || (!userNavigatedWeek && phase.week !== info.week)))) {
+        } else if (!info || (phase && (phase.kind === 'break' || phase.term !== info.term || phase.studyYear !== info.studyYear || phase.week !== info.week))) {
           breakGeneration = authGeneration;
           lastBreakRefresh = phase?.kind === 'break' ? Date.now() : 0;
           await loadLiveStudentData();
-        } else await Promise.allSettled([fetchJournal(info.studyYear, info.term), refreshWeekInBackground(info.studyYear, info.term, info.week)]);
+        } else {
+          const viewed = browsedWeekInfo || info;
+          await Promise.allSettled([fetchJournal(info.studyYear, info.term), refreshWeekInBackground(viewed.studyYear, viewed.term, viewed.week)]);
+        }
       }
       finally { studyCheckBusy = false; }
     };

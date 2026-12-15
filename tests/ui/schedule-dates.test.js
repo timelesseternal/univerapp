@@ -9,6 +9,16 @@ function setup(){
   const ctx=vm.createContext({window:{},document:{createElement:element,getElementById(id){if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);}}});
   vm.runInContext(source,ctx);return {api:ctx.window.unilinkScheduleDates,nodes};
 }
+test('Platonus periods are scoped by year and account, including additional periods and disabled options',async()=>{
+  const {api,nodes}=setup();
+  api.setPeriods({selectedStudyYear:2026,selectedTerm:1,studyYearList:[{value:2024,disabled:true}],
+    studyYearTermMap:{2024:[1],2025:[1,2,-1],2026:['1',2,-1,-2,-3,42,2]},termList:[{value:-1,disabled:true}]});
+  assert.deepEqual(JSON.parse(JSON.stringify(api.periods())),{2025:[1,2,-1],2026:[1,2,-2]});
+  await api.render({student:{studentID:7},weekInfo:{studyYear:2026,term:-2,week:1},semesterStart:'2027-06-07',
+    calendar:()=>assert.fail('extra periods have their own dates')});
+  assert.equal(nodes.get('btn-ПН').children[1].textContent,'7');
+  api.reset();assert.equal(Object.keys(api.periods()).length,0);
+});
 test('the last teaching day, break and spring restart follow dated terms',()=>{
   const {api}=setup();
   api.setTerms([

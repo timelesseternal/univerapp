@@ -5,6 +5,52 @@
   const maxWeeks = 15;
   let terms = [];
   let gradingPeriods = [];
+  let available = {};
+  const validYear = value => Number.isInteger(value) && value >= 1900 && value <= 2200;
+  const validTerm = value => Number.isInteger(value) && value >= -2 && value <= 12;
+
+  // The list of terms is year-specific. A term offered this year may not exist in an older year.
+  function setPeriods(data) {
+    if (!data) return;
+    const result = {};
+    const year = Number(data.selectedStudyYear);
+    const options = Array.isArray(data.termList) ? data.termList : [];
+    const years = Array.isArray(data.studyYearList) ? data.studyYearList : [];
+    const disabled = (list, value) => list.some(item => Number(item?.value) === value && (item?.disabled || item?.noSelectionOption));
+    function add(y, t) {
+      if (!validYear(y) || !validTerm(t) || disabled(years,y) || (y === year && disabled(options,t))) return;
+      const list = result[y] ??= [];
+      if (!list.includes(t)) list.push(t);
+    }
+    for (const [key, list] of Object.entries(data.studyYearTermMap || {})) {
+      if (!Array.isArray(list)) continue;
+      for (const value of list) {
+        if (typeof value === 'number' || (typeof value === 'string' && /^-?\d+$/.test(value))) add(Number(key), Number(value));
+      }
+    }
+    if (!Object.keys(result).length) {
+      for (const item of terms) add(item.studyYear, item.term);
+    }
+    if (!data.studyYearTermMap?.[year]) {
+      for (const option of options) if (option?.value != null && option.value !== '') add(year, Number(option.value));
+    }
+    if (data.selectedTerm != null) add(year, Number(data.selectedTerm));
+    if (Object.keys(result).length) available = result;
+  }
+  function periods() {
+    if (Object.keys(available).length) return available;
+    const result = {};
+    for (const {studyYear, term} of terms) {
+      if (validYear(studyYear) && validTerm(term)) (result[studyYear] ??= []).push(term);
+    }
+    return result;
+  }
+  function weekNumbers(list) {
+    if (!Array.isArray(list)) return [];
+    const weeks = list.filter(v => typeof v === 'number' || typeof v === 'string').map(Number)
+      .filter(v => Number.isInteger(v) && v >= 1 && v <= maxWeeks);
+    return [...new Set(weeks)].sort((a,b) => a-b);
+  }
   const campusDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Almaty',year:'numeric',month:'2-digit',day:'2-digit'});
   function setTerms(periods) {
     if (!Array.isArray(periods)) return;
@@ -58,10 +104,16 @@
     label?.querySelector('.week-date-range')?.remove();
     if(label&&values){const range=document.createElement('span');range.className='week-date-range';range.textContent=`${short(values[0])}–${short(values[6])}`;label.append(range);}
   }
-  async function render({weekInfo,student,calendar}) {
+  async function render({weekInfo,student,calendar,semesterStart}) {
     const run=++revision;paint(null);
     if(!weekInfo||!student?.studentID||typeof calendar!=='function')return;
     const key=`${student.studentID}:${weekInfo.studyYear}:${weekInfo.term}`;
+    const direct = dates(semesterStart, weekInfo.week);
+    if (direct) {
+      starts.set(key,semesterStart);
+      paint(direct);
+      return;
+    }
     if(!requests.has(key))requests.set(key,Promise.resolve().then(calendar).then(data=>{
       if(Number(data?.studentID)!==Number(student.studentID))return null;
       const periods=data.gradingPeriods?.filter(item=>Number(item.studyYear)===Number(weekInfo.studyYear)&&Number(item.term)===Number(weekInfo.term));
@@ -79,5 +131,9 @@
     revision++;
     paint(dates(today, 1));
   }
-  window.unilinkScheduleDates={render,dates,showCurrentDates,maxWeeks,forStudent,setTerms,gradingPeriods:()=>gradingPeriods,phase,reset(){revision++;requests.clear();starts.clear();setTerms([]);paint(null);}};
+  window.unilinkScheduleDates={
+    render,dates,showCurrentDates,maxWeeks,forStudent,setTerms,gradingPeriods:()=>gradingPeriods,phase,
+    setPeriods,periods,weekNumbers,
+    reset(){revision++;requests.clear();starts.clear();available={};setTerms([]);paint(null);}
+  };
 })();

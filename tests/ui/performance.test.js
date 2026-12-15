@@ -9,7 +9,7 @@ test('break polling limits full refreshes and reacts immediately to a new term o
   let now=1000000, full=0, grades=0, phase={kind:'break'};
   const ctx=vm.createContext({document:{hidden:false},navigator:{onLine:true},platonusSession:true,platonusStudent:{studentID:7},
     authGeneration:1,offlineStudyMode:false,liveLoadInFlight:false,browsedWeekInfo:{studyYear:2026,term:1,week:15},
-    currentSection:'schedule',schedulePhase:()=>phase, Date:{now:()=>now},
+    currentSection:'schedule',trueCurrentWeekInfo:null,schedulePhase:()=>phase, Date:{now:()=>now},
     loadLiveStudentData:async()=>full++,refreshGrades:async()=>grades++});
   vm.runInContext(app.slice(app.indexOf('    let studyCheckBusy'),app.indexOf('    setInterval(checkStudyChanges'))+'\nthis.check = checkStudyChanges;',ctx);
   for(let i=0;i<5;i++){await ctx.check();now+=60000;}
