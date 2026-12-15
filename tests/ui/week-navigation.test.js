@@ -21,7 +21,8 @@ function setup() {
     console: { error() {} },
     document: { getElementById(id) {
       if (!elements.has(id)) elements.set(id, { disabled: false, classList: { toggle() {},add() {} },
-        dataset:{}, removeAttribute(){delete this.dataset.pending;}, focus(){}, replaceChildren(...items){this.options=items;} });
+        open:false, showModal(){this.open=true;}, close(){this.open=false;},
+        addEventListener(type,fn){this[type]=fn;}, replaceChildren(...items){this.options=items;} });
       return elements.get(id);
     } },
   });
@@ -48,6 +49,26 @@ function periodPicker() {
   return {...ui,year:ui.elements.get('scheduleYear'),term:ui.elements.get('scheduleTerm')};
 }
 
+test('filter defers requests until Apply, keeps edits across refreshes and discards them on close',async()=>{
+  const {context:ctx,year,term,elements,calls}=periodPicker();
+  ctx.initScheduleFilter();
+  const launch=elements.get('scheduleFilterLaunch'),dialog=elements.get('schedulePeriod');
+  const apply=elements.get('schedulePeriodApply');
+  assert.equal(dialog.open,false);assert.equal(launch.disabled,false);
+  launch.click();assert.equal(dialog.open,true);
+  year.value='2025';year.change();assert.equal(apply.disabled,true);
+  term.value='-1';term.change({target:term});assert.equal(apply.disabled,false);
+  ctx.updateWeekStepperUI();assert.equal(year.value,'2025');assert.equal(term.value,'-1');
+  elements.get('schedulePeriodClose').click();assert.equal(dialog.open,false);
+  launch.click();assert.equal(year.value,'2026');assert.equal(term.value,'');assert.equal(calls.length,0);
+  term.value='2';term.change({target:term});
+  await apply.click();assert.equal(dialog.open,false);assert.equal(calls.length,1);
+  assert.equal(ctx.browsedWeekInfo.term,2);
+  launch.click();elements.get('schedulePeriodReset').click();
+  assert.equal(dialog.open,false);assert.equal(ctx.userNavigatedWeek,false);
+  assert.equal(elements.get('weekStepLabel').textContent,'Эта неделя');
+});
+
 test('picker requests the selected academic period only, honours its weeks, and leaves the journal on the real term',async()=>{
   const {context:ctx,year,term,calls,elements}=periodPicker();
   assert.equal(term.value,'');
@@ -59,7 +80,7 @@ test('picker requests the selected academic period only, honours its weeks, and 
     calls.push(path);
     return {...emptyResponse(),selectedStudyYear:2025,selectedTerm:-1,selectedWeek:calls.length,weekList:[1,2]};
   };
-  term.value='-1';await ctx.changeScheduleTerm();
+  term.value='-1';await ctx.applySchedulePeriod();
   assert.match(calls[0],/year=2025&term=-1&week=1$/);
   assert.equal(term.value,'-1');
   await ctx.stepWeek(1);await ctx.stepWeek(1);
@@ -75,10 +96,10 @@ test('switching back to the active term restores its real week instead of fetchi
   const {context:ctx,term,calls,elements}=periodPicker();
   ctx.schedulePhase=()=>({kind:'lessons',studyYear:2026,term:1,week:15,lastWeek:15});
   ctx.platonusFetch=async path=>{calls.push(path);return {...emptyResponse(),selectedTerm:2,selectedWeek:1};};
-  term.value='2';await ctx.changeScheduleTerm();
+  term.value='2';await ctx.applySchedulePeriod();
   assert.equal(ctx.browsedWeekInfo.term,2);
   assert.equal(ctx.browsedWeekInfo.week,1);
-  term.value='1';await ctx.changeScheduleTerm();
+  term.value='1';await ctx.applySchedulePeriod();
   assert.equal(ctx.userNavigatedWeek,false);
   assert.equal(elements.get('weekStepLabel').textContent,'Неделя 15');
   assert.equal(term.value,'1');assert.equal(calls.length,1);
@@ -87,13 +108,13 @@ test('switching back to the active term restores its real week instead of fetchi
 test('a failed term change restores the old selectors and Today cancels an in-flight switch',async()=>{
   const {context:ctx,year,term,elements}=periodPicker();
   ctx.platonusFetch=async()=>{throw Error('timeout');};
-  term.value='2';await ctx.changeScheduleTerm();
+  term.value='2';await ctx.applySchedulePeriod();
   assert.equal(ctx.userNavigatedWeek,false);assert.equal(term.value,'');
   assert.equal(year.disabled,false);assert.match(elements.get('schedulePeriodStatus').textContent,/Не удалось/);
   let finish;
   ctx.platonusFetch=()=>new Promise(resolve=>{finish=resolve;});
-  term.value='2';const pending=ctx.changeScheduleTerm();await new Promise(setImmediate);
-  assert.equal(term.disabled,true);ctx.jumpToToday();
+  term.value='2';const pending=ctx.applySchedulePeriod();await new Promise(setImmediate);
+  assert.equal(elements.get('scheduleFilterLaunch').disabled,true);ctx.jumpToToday();
   finish({...emptyResponse(),selectedTerm:2,selectedWeek:1});await pending;
   assert.equal(ctx.browsedWeekInfo.term,1);assert.equal(ctx.userNavigatedWeek,false);
   assert.equal(elements.get('schedulePeriodStatus').textContent,'');

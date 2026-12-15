@@ -133,6 +133,21 @@
   <div class="modal-buttons"><button type="button" class="modal-btn cancel" autofocus data-action="closeLogoutConfirmation()">Отмена</button><button type="button" class="modal-btn save" data-action="closeLogoutConfirmation(true)">Выйти</button></div>
 </dialog>
 
+<dialog class="schedule-share-dialog schedule-period" id="schedulePeriod" aria-labelledby="schedulePeriodTitle">
+  <header class="schedule-share-header">
+    <h2 id="schedulePeriodTitle">Фильтр расписания</h2>
+    <button type="button" class="schedule-share-close" id="schedulePeriodClose" aria-label="Закрыть фильтр">
+      <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+  </header>
+  <label>Учебный год<select id="scheduleYear"></select></label>
+  <label>Академический период<select id="scheduleTerm"></select></label>
+  <div class="schedule-share-actions">
+    <button type="button" id="schedulePeriodReset">Сбросить</button>
+    <button type="button" id="schedulePeriodApply" class="schedule-share-primary" disabled>Применить</button>
+  </div>
+</dialog>
+
 <div class="app-shell" role="main">
 <div class="app-wrapper">
   <div id="studyStatus" class="study-status" role="status" hidden></div>
@@ -161,10 +176,6 @@
         <button class="today-btn" id="todayBtn" data-action="jumpToToday()" aria-label="Перейти к сегодняшнему дню">Сегодня</button>
       </div>
 
-      <div class="schedule-period" id="schedulePeriod" role="group" aria-label="Академический период" hidden>
-        <label><select id="scheduleYear" aria-label="Учебный год"></select></label>
-        <label><select id="scheduleTerm" aria-label="Академический период"></select></label>
-      </div>
       <div class="schedule-period-status" id="schedulePeriodStatus" role="status"></div>
       <div class="schedule-week-tools">
       <div class="week-stepper" id="weekStepper">
@@ -172,6 +183,11 @@
         <span class="week-step-label" id="weekStepLabel">Неделя —</span>
         <button class="week-step-btn" id="weekNextBtn" data-action="stepWeek(1)" aria-label="Следующая неделя"><svg aria-hidden="true" class="ui-icon action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="m9 6 6 6-6 6"/></svg></button>
       </div>
+      <button type="button" class="schedule-share-launch" id="scheduleFilterLaunch" aria-label="Фильтр расписания" aria-haspopup="dialog" aria-controls="schedulePeriod" disabled>
+        <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">
+          <path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>
+        </svg>
+      </button>
       <button type="button" class="schedule-share-launch" id="scheduleShareLaunch" aria-label="Поделиться расписанием"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="M12 15V3m-4 4 4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></button>
       </div>
 

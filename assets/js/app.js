@@ -763,8 +763,9 @@ if ('serviceWorker' in navigator) {
     scheduleLoadFailed = false;
     liveLoadInFlight = false;
     weekStepBusy = false;
-    document.getElementById('schedulePeriod').hidden = true;
-    document.getElementById('scheduleYear').removeAttribute('data-pending');
+    const filter = document.getElementById('schedulePeriod');
+    if (filter.open) filter.close();
+    document.getElementById('scheduleFilterLaunch').disabled = true;
     document.getElementById('schedulePeriodStatus').textContent = '';
     selectedUmkdSubject = null;
     lastRenderedScreenKey = '';
@@ -2202,24 +2203,26 @@ if ('serviceWorker' in navigator) {
     const terms = window.unilinkScheduleDates.periods()[year] || [];
     const options = terms.map(term => new Option(term < 0 ? `Доп. период ${-term}` : `${term} семестр`, term));
     if (selected == null) {
-      const placeholder = new Option('Акад. период', '');
+      const placeholder = new Option('Выберите период', '');
       placeholder.disabled = true;
       options.unshift(placeholder);
     }
     select.replaceChildren(...options);
     select.value = selected == null ? '' : String(selected);
+    document.getElementById('schedulePeriodApply').disabled = !select.value;
   }
 
   function updatePeriodPicker(phase) {
     const periods = window.unilinkScheduleDates?.periods?.();
     if (!periods) return;
-    const picker = document.getElementById('schedulePeriod');
-    const year = document.getElementById('scheduleYear');
-    const term = document.getElementById('scheduleTerm');
+    const button = document.getElementById('scheduleFilterLaunch');
     const years = Object.keys(periods).sort().reverse();
-    picker.hidden = !years.length || !platonusStudent?.studentID;
-    year.disabled = term.disabled = weekStepBusy;
-    if (picker.hidden || weekStepBusy || (year.dataset.pending && periods[year.value])) return;
+    button.disabled = !years.length || !platonusStudent?.studentID || weekStepBusy;
+    const filtered = userNavigatedWeek && (phase?.kind === 'break' || !isViewingTrueCurrentWeek());
+    button.classList.toggle('is-filtered', filtered);
+    // A background refresh must not overwrite a selection in the open dialog.
+    if (button.disabled || document.getElementById('schedulePeriod').open) return;
+    const year = document.getElementById('scheduleYear');
     const current = browsedWeekInfo || phase;
     const selectedYear = periods[current?.studyYear] ? current.studyYear : Number(years[0]);
     const auto = phase?.kind === 'break' && !userNavigatedWeek;
@@ -2232,17 +2235,15 @@ if ('serviceWorker' in navigator) {
 
   function changeScheduleYear() {
     const year = document.getElementById('scheduleYear');
-    year.dataset.pending = 'true';
     fillScheduleTerms(Number(year.value), null);
-    document.getElementById('schedulePeriodStatus').textContent = 'Выберите академический период';
-    document.getElementById('scheduleTerm').focus();
   }
 
-  async function changeScheduleTerm() {
+  async function applySchedulePeriod() {
     const year = Number(document.getElementById('scheduleYear').value);
     const value = document.getElementById('scheduleTerm').value;
     const term = Number(value);
     if (!value || weekStepBusy || !platonusStudent?.studentID || !window.unilinkScheduleDates.periods()[year]?.includes(term)) return;
+    document.getElementById('schedulePeriod').close();
     const phase = schedulePhase();
     const current = phase?.kind === 'lessons' && phase.studyYear === year && phase.term === term;
     if (current && trueCurrentWeekInfo?.studyYear === year && trueCurrentWeekInfo.term === term && trueCurrentWeekInfo.week === phase.week) {
@@ -2250,6 +2251,32 @@ if ('serviceWorker' in navigator) {
       return;
     }
     await openScheduleWeek(year, term, current ? phase.week : 1);
+  }
+
+  function initScheduleFilter() {
+    const dialog = document.getElementById('schedulePeriod');
+    const launch = document.getElementById('scheduleFilterLaunch');
+    const apply = document.getElementById('schedulePeriodApply');
+    const close = () => window.unilinkMotion ? window.unilinkMotion.closeDialog(dialog) : dialog.close();
+    launch.addEventListener('click', () => {
+      updatePeriodPicker(schedulePhase());
+      if (!launch.disabled) dialog.showModal();
+    });
+    document.getElementById('schedulePeriodClose').addEventListener('click', close);
+    dialog.addEventListener('click', event => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) close();
+    });
+    document.getElementById('scheduleYear').addEventListener('change', changeScheduleYear);
+    document.getElementById('scheduleTerm').addEventListener('change', event => {
+      apply.disabled = !event.target.value;
+    });
+    apply.addEventListener('click', applySchedulePeriod);
+    document.getElementById('schedulePeriodReset').addEventListener('click', () => {
+      dialog.close();
+      jumpToToday();
+    });
   }
 
   // Тихо обновляет неделю в фоне (без спиннера): если пользователь всё ещё
@@ -2303,7 +2330,6 @@ if ('serviceWorker' in navigator) {
     const active = () => generation === authGeneration && navigation === weekNavigationId;
     const key = weekCacheKey(studyYear, term, week);
     const status = document.getElementById('schedulePeriodStatus');
-    document.getElementById('scheduleYear').removeAttribute('data-pending');
     status.textContent = '';
     weekStepBusy = true;
     updateWeekStepperUI();
@@ -2430,7 +2456,6 @@ if ('serviceWorker' in navigator) {
     haptic('light');
     weekNavigationId++;
     weekStepBusy = false;
-    document.getElementById('scheduleYear').removeAttribute('data-pending');
     document.getElementById('schedulePeriodStatus').textContent = '';
     userNavigatedWeek = false;
     if (currentSection !== 'schedule') switchSection('schedule');
@@ -3154,8 +3179,7 @@ if ('serviceWorker' in navigator) {
   }
 
   document.addEventListener('DOMContentLoaded', async () => {
-    document.getElementById('scheduleYear').addEventListener('change', changeScheduleYear);
-    document.getElementById('scheduleTerm').addEventListener('change', changeScheduleTerm);
+    initScheduleFilter();
     authStorageWork = Promise.all(['platonus_session', 'platonus_login', 'platonus_password'].map(csRemove));
 
     const savedAccent = lsSafe(() => localStorage.getItem('user_accent'), null) || 'default';
