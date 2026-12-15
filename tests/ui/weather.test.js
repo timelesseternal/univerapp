@@ -4,6 +4,23 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 const source = readFileSync(new URL('../../assets/js/app.js', import.meta.url), 'utf8');
 
+test('forecast and air quality share concurrent calls separately and failures can retry', async () => {
+  const ctx = vm.createContext({CITY_COORDS:{A:{},B:{}}});
+  vm.runInContext(source.slice(source.indexOf('  let dayOffWeatherCache'),source.indexOf('  let weatherRequest')),ctx);
+  let calls = 0;
+  const forecast = async () => ++calls;
+  const air = async () => {throw Error('offline');};
+  const first = ctx.cityWeather('A',forecast);
+  assert.equal(ctx.cityWeather('A',forecast),first);
+  await assert.rejects(ctx.cityWeather('A',air), /offline/);
+  assert.equal(await ctx.cityWeather('A',forecast),1);
+  assert.equal(await ctx.cityWeather('B',forecast),2);
+  let retries = 0;
+  const retry = async () => { if (!retries++) throw Error('offline'); return 42; };
+  await assert.rejects(ctx.cityWeather('B',retry),/offline/);
+  assert.equal(await ctx.cityWeather('B',retry),42);
+});
+
 test('the solar marker is a separate square sun, never a circle stretched with the chart',()=>{
   const ctx=vm.createContext({platonusStudent:null,escapeHtml:value=>String(value),weatherDescription:()=> 'Ясно'});
   vm.runInContext(source.slice(source.indexOf('  function smartWeatherHtml('),source.indexOf('  async function loadWeather(')),ctx);

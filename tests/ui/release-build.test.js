@@ -4,7 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, cpSync } f
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { resolve, join, sep, basename } from 'node:path';
-import { buildRelease } from '../../scripts/build-release.mjs';
+import { buildRelease, minifyAssets } from '../../scripts/build-release.mjs';
+import { Script, runInNewContext } from 'node:vm';
 import { createHash } from 'node:crypto';
 
 function fixture(t) {
@@ -65,7 +66,7 @@ test('generated integrity accepts the built bytes and rejects a different deploy
 });
 test('deployment runs the release builder and prevents cached release metadata',()=>{
   const config=JSON.parse(readFileSync(new URL('../../vercel.json',import.meta.url),'utf8'));
-  assert.equal(config.buildCommand,'node scripts/prepare-speed-insights.mjs && node scripts/build-release.mjs');
+  assert.equal(config.buildCommand,'node scripts/prepare-speed-insights.mjs && node scripts/build-release.mjs --minify');
   assert.equal(config.outputDirectory,'.', 'Static files are built in the repository root, not public/');
   assert.ok(config.headers.find(rule=>rule.source==='/version.json').headers.some(header=>header.key==='Cache-Control'&&header.value==='no-store'));
   assert.match(readFileSync(new URL('../../.vercelignore',import.meta.url),'utf8'),/!scripts\/build-release\.mjs/);
@@ -76,7 +77,28 @@ test('the actual application builds consistently without modifying the checkout'
   for(const folder of ['assets','api'])cpSync(join(source,folder),join(root,folder),{recursive:true});
   for(const path of ['index.html','manifest.webmanifest','package.json','vercel.json'])cpSync(join(source,path),join(root,path));
   const before=readFileSync(join(source,'index.html'),'utf8');
+  minifyAssets(root);
+  const styles = [...before.matchAll(/<link rel="stylesheet" href="\.\/(assets\/css\/[^"]+)">/g)];
+  const releaseHtml = readFileSync(join(root,'index.html'),'utf8');
+  assert.equal(releaseHtml.match(/rel="stylesheet"/g).length,1);
+  assert.match(releaseHtml,/assets\/css\/release\.css/);
+  assert.equal(readFileSync(join(root,'assets/css/release.css'),'utf8'),
+    styles.map(match=>readFileSync(join(root,match[1]),'utf8')).join('\n'));
+  for (const path of ['assets/js/app.js', 'assets/css/app.css']) {
+    const bytes = readFileSync(join(root, path));
+    assert.ok(bytes.length < readFileSync(join(source, path)).length);
+    if (path.endsWith('.js')) {
+      new Script(bytes.toString());
+      assert.match(bytes.toString(), /function openUmkdFile\(/);
+    }
+  }
   const version=buildRelease(root);assert.equal(buildRelease(root),version);
+  const integrity = JSON.parse(/const SHELL_INTEGRITY = (.*);/.exec(readFileSync(join(root,'assets/js/sw.js'),'utf8'))[1]);
+  assert.equal(integrity['/assets/js/app.js'], 'sha256-' + createHash('sha256').update(readFileSync(join(root,'assets/js/app.js'))).digest('base64'));
+  const worker=readFileSync(join(root,'assets/js/sw.js'),'utf8');
+  const shell=runInNewContext(worker+'\nArray.from(SHELL_PATHS)',{self:{addEventListener(){}}});
+  assert.deepEqual(Array.from(shell).filter(path=>path.endsWith('.css')),['/assets/css/release.css']);
+  assert.equal(integrity['/assets/css/release.css'], 'sha256-' + createHash('sha256').update(readFileSync(join(root,'assets/css/release.css'))).digest('base64'));
   assert.equal(readFileSync(join(source,'index.html'),'utf8'),before);
   assert.ok(readFileSync(join(root,'assets/js/updates.js'),'utf8').includes(`const CURRENT_VERSION = '${version}';`));
   assert.ok(readFileSync(join(root,'assets/js/sw.js'),'utf8').includes(`const CACHE_NAME = 'univer-shell-${version}';`));

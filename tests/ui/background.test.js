@@ -142,6 +142,8 @@ test('reduced motion and saveData keep a static rendered background', () => {
 });
 test('theme and accent repaint the same canvas and resize stays within budget', () => {
   const env = setup(); const before = env.paints;
+  env.appearance('40, 180, 150');
+  assert.equal(env.paints,before,'an unrelated style mutation must not repaint the background');
   env.root.dark = false; env.appearance('120, 80, 240');
   assert.ok(env.paints > before);
   assert.ok(env.colors.some(color => color.includes('120, 80, 240')));
@@ -149,6 +151,14 @@ test('theme and accent repaint the same canvas and resize stays within budget', 
   env.window.innerWidth = 390; env.window.innerHeight = 844;
   env.pages.get('resize')();
   assert.ok(env.canvas.width * env.canvas.height <= 241000);
+});
+test('slow painting reduces animation frequency without stopping the next frame',()=>{
+  const env=setup();let now=0;
+  env.window.performance={now(){now+=60;return now;}};
+  env.start();env.step(0);env.step(40);
+  const paints=env.paints;
+  env.step(80);assert.equal(env.paints,paints);
+  env.step(120);assert.ok(env.paints>paints);
 });
 test('unavailable Canvas leaves the CSS fallback intact', () => {
   const env = setup({ available: false });

@@ -1,15 +1,17 @@
 /* Device-local academic history. No credentials, background push, or API caching. */
 (() => {
   'use strict';
-  let key = null, state = {}, offline = false;
+  let key = null, owner = null, state = {}, offline = false;
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const stamp = time => time ? new Date(time).toLocaleString('ru-RU', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : 'дата неизвестна';
   function bind(student, scope) {
     const id = Number(student?.studentID);
     const next = Number.isSafeInteger(id) && id > 0 ? `${scope}:study-v1:${id}` : null;
     if (key === next) return;
-    key = next; state = {};
-    try { const saved = JSON.parse(localStorage.getItem(key)); if (saved?.schema === 1) state = saved; } catch {}
+    key = next; owner = next ? id : null; state = {};
+    if (!key) { render(); return; }
+    try { const saved = JSON.parse(localStorage.getItem(key)); if (saved?.schema === 1) state = saved; }
+    catch { /* Restricted storage or a broken snapshot: start in memory. */ }
     state.schema = 1;
     state.baselines ||= {}; state.events ||= []; state.seen ||= 0;
     if (!Array.isArray(state.events) || state.events.some(event => !event || typeof event !== 'object') || !state.baselines || typeof state.baselines !== 'object') state = {schema:1,baselines:{},events:[],seen:0};
@@ -23,14 +25,17 @@
   function record(kind, period, values) {
     if (!key || offline) return;
     const name = `${kind}:${period}`, previous = state.baselines[name];
+    let changed = !previous;
     const time = Math.max(Date.now(), Number(state.seen || 0) + 1, Number(state.events[0]?.time || 0) + 1);
     if (previous) {
       for (const item of new Set([...Object.keys(previous), ...Object.keys(values)])) {
         const before = previous[item], after = values[item];
         if (before === after) continue;
+        changed = true;
         state.events.unshift({kind,period,title:item,before:before ?? 'Не было',after:after ?? 'Убрано',time});
       }
     }
+    if (!changed) return;
     state.events = state.events.slice(0, 80);
     state.baselines[name] = values;
     // Bound storage while retaining several visited weeks/semesters.
@@ -64,7 +69,7 @@
     record('schedule', `${w.studyYear}/${w.term} · неделя ${w.week}`, values);
   }
   function save(data) {
-    if (!key || offline || Number(data?.student?.studentID) <= 0) return;
+    if (!key || offline || Number(data?.student?.studentID) !== owner) return;
     // Successful empty lists replace cancelled exams. Missing data does not.
     if (data.scheduleEntry) state.scheduleEntry = data.scheduleEntry;
     if (Array.isArray(data.exams)) { state.exams = data.exams; state.examsAt = data.examsAt; }
@@ -113,5 +118,11 @@
   document.addEventListener('click', event => { if (event.target.closest?.('[data-study-history]')) open(); });
   window.unilinkStudy = {bind,grades,schedule,save,read,render,
     offline(value) {offline = value; render();},
-    reset(forget = false) {if (forget && key) {try {localStorage.removeItem(key);} catch {}} key = null; state = {}; offline = false; document.getElementById('studyHistoryDialog')?.close(); render();}};
+    reset(forget = false) {
+      if (forget && key) {
+        try {localStorage.removeItem(key);} catch { /* Still clear the in-memory copy. */ }
+      }
+      key = owner = null; state = {}; offline = false;
+      document.getElementById('studyHistoryDialog')?.close(); render();
+    }};
 })();

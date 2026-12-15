@@ -27,7 +27,7 @@ if ('serviceWorker' in navigator) {
     // распознаёт как жест "закрыть приложение" вместо прокрутки —
     // особенно заметно, когда контента больше, чем помещается на экране.
     if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
-    tg.onEvent('themeChanged', syncAppearanceFromSystem);
+    tg.onEvent('themeChanged', window.syncAppearanceFromSystem);
     tg.onEvent('viewportChanged', () => tg.expand());
 
     applyTelegramSafeAreaInsets();
@@ -555,6 +555,7 @@ if ('serviceWorker' in navigator) {
       requestAnimationFrame(() => {
         initIndicatorsNoAnim();
         initTabIndicatorNoAnim();
+        if (!document.body.classList.contains('login-screen')) loadWeather();
       });
     }
     finishBootScreen(!show);
@@ -746,6 +747,7 @@ if ('serviceWorker' in navigator) {
     EXAMS_SCHEDULE = null;
     examsLoadFailed = false;
     examsUpdatedAt = 0;
+    examsRetryAt = 0;
     browsedWeekInfo = null;
     trueCurrentWeekInfo = null;
     trueCurrentSchedule = {};
@@ -810,10 +812,11 @@ if ('serviceWorker' in navigator) {
     if (lsSafe(() => localStorage.getItem(localCacheKey('signed_out')), null) === '1') return false;
     try {
       const resp = refreshUpstream ? {status:401} : await fetch(`${API_BASE}/api/session`, {
+        headers: { 'X-Session-Probe': '1' },
         credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(20000),
       });
       if (generation !== authGeneration) return false;
-      if(resp.status===401){
+      if(resp.status===401 || resp.status===204){
         if(!window.unilinkDeviceSession)return false;
         // Track the complete restore, not just its headers: logout waits before
         // deleting any cookie that an in-flight restore might still set.
@@ -1343,13 +1346,16 @@ if ('serviceWorker' in navigator) {
   }
 
   async function currentTimetable(initial, profile, generation) {
+    const loadCalendar = () => window.univerAcademic.loadCalendar({student:platonusStudent,fetch:platonusFetch}).catch(() => null);
+    const cachedId = platonusStudent?.studentID;
+    const earlyCalendar = cachedId ? loadCalendar() : null;
     let data, failure;
     try { data = await initial; } catch (err) { failure = err; }
     ensureAuthGeneration(generation);
     const id = platonusStudent?.studentID || data?.studentID || (await profile).studentID;
     ensureAuthGeneration(generation);
     if (!platonusStudent?.studentID) platonusStudent = {...platonusStudent, studentID:id};
-    const calendar = await window.univerAcademic.loadCalendar({student:platonusStudent,fetch:platonusFetch}).catch(() => null);
+    const calendar = await (cachedId === id && earlyCalendar ? earlyCalendar : loadCalendar());
     ensureAuthGeneration(generation);
     if (calendar) window.unilinkScheduleDates.setTerms(calendar.gradingPeriods);
     const phase = data?.startSemesterPeriod && data?.finishSemesterPeriod
@@ -1360,10 +1366,11 @@ if ('serviceWorker' in navigator) {
       fetchExams();
       if (!data) throw failure;
     }
-    if (phase?.kind === 'lessons' && !(Number(data?.selectedWeek) === phase.week
-      && Number(data?.selectedTerm) === phase.term && Number(data?.selectedStudyYear) === phase.studyYear)) {
-      const explicit = await platonusFetch(`/api/schedule?studentID=${id}&year=${phase.studyYear}&term=${phase.term}&week=${phase.week}`);
-      return {...explicit, selectedWeek:phase.week, defaultSelectedWeek:phase.week, selectedTerm:phase.term,
+    if (phase?.kind === 'lessons') {
+      const matches = Number(data?.selectedWeek) === phase.week && Number(data?.selectedTerm) === phase.term
+        && Number(data?.selectedStudyYear) === phase.studyYear;
+      const schedule = matches ? data : await platonusFetch(`/api/schedule?studentID=${id}&year=${phase.studyYear}&term=${phase.term}&week=${phase.week}`);
+      return {...schedule, selectedWeek:phase.week, defaultSelectedWeek:phase.week, selectedTerm:phase.term,
         defaultSelectedTerm:phase.term, selectedStudyYear:phase.studyYear, defaultSelectedStudyYear:phase.studyYear};
     }
     if (!data) throw failure;
@@ -1563,21 +1570,6 @@ if ('serviceWorker' in navigator) {
     'Ұлытау':           { lat: 48.5667, lon: 67.0333 }
   };
 
-  async function fetchWeather(location, timeoutMs = 8000) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetch(
-        `https://api.open-meteo.com/v1/forecast?latitude=${location.lat}&longitude=${location.lon}&current=temperature_2m,weather_code`,
-        { signal: controller.signal }
-      );
-      if (!response.ok) throw new Error('bad status ' + response.status);
-      return await response.json();
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   function weatherDescription(code) {
     const map = {
       0: 'Ясно', 1: 'Малооблачно', 2: 'Облачно с прояснениями', 3: 'Пасмурно',
@@ -1595,7 +1587,7 @@ if ('serviceWorker' in navigator) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${location.lat}&longitude=${location.lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,cloud_cover,is_day&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&timeformat=unixtime`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${location.lat}&longitude=${location.lon}&current=temperature_2m,weather_code,cloud_cover,is_day&daily=sunrise,sunset&forecast_days=1&timezone=auto&timeformat=unixtime`;
       const response = await fetch(url, { signal: controller.signal });
       if (!response.ok) throw new Error('bad status ' + response.status);
       return await response.json();
@@ -1605,6 +1597,20 @@ if ('serviceWorker' in navigator) {
   }
 
   let dayOffWeatherCache = { city: null, data: null, timestamp: 0 };
+  // The header and day-off card often mount together. Share the forecast
+  // without making the header wait for the air quality service.
+  const weatherRequests = new Map();
+  function cityWeather(city, load) {
+    const last = weatherRequests.get(load);
+    if (last?.city === city && Date.now() < last.expires) return last.promise;
+    const entry = {city, expires: Date.now() + 300000};
+    entry.promise = load(CITY_COORDS[city]).catch(error => {
+      if (weatherRequests.get(load) === entry) weatherRequests.delete(load);
+      throw error;
+    });
+    weatherRequests.set(load, entry);
+    return entry.promise;
+  }
 
   function renderDayOffWeatherHtml(data) {
     const target = document.getElementById('dayOffWeatherDetail');
@@ -1632,9 +1638,8 @@ if ('serviceWorker' in navigator) {
 
     el.innerHTML = weatherSkeletonHtml();
     try {
-      const location = CITY_COORDS[savedCity];
       const [weather, air] = await Promise.allSettled([
-        fetchDayWeatherDetails(location), fetchAirQuality(location)
+        cityWeather(savedCity, fetchDayWeatherDetails), cityWeather(savedCity, fetchAirQuality)
       ]);
       if (weather.status !== 'fulfilled') throw weather.reason;
       const data = { ...weather.value, airQuality: air.status === 'fulfilled' ? air.value.current?.us_aqi : null };
@@ -1702,10 +1707,8 @@ if ('serviceWorker' in navigator) {
     }
 
     if (!isRetry) weatherEl.textContent = savedCity + ' · …';
-    const location = CITY_COORDS[savedCity];
-
     try {
-      const data = await fetchWeather(location);
+      const data = await cityWeather(savedCity, fetchDayWeatherDetails);
       if (request !== weatherRequest) return;
       const temp = Math.round(data.current.temperature_2m);
       weatherEl.textContent = `${savedCity} · ${temp > 0 ? '+' + temp : temp}°`;
@@ -1736,9 +1739,9 @@ if ('serviceWorker' in navigator) {
     }
 
     list.innerHTML = names.map(name => `
-      <div class="city-list-item${name === pendingCity ? ' selected' : ''}" data-action="selectCityListItem('${name.replace(/'/g, "\\'")}')">
+      <button type="button" aria-pressed="${name === pendingCity}" class="city-list-item${name === pendingCity ? ' selected' : ''}" data-action="selectCityListItem('${name.replace(/'/g, "\\'")}')">
         ${name}
-      </div>
+      </button>
     `).join('');
   }
 
@@ -1867,7 +1870,7 @@ if ('serviceWorker' in navigator) {
     if (!grid) return;
     const colorThemes = ACCENT_THEMES.filter(t => t.id !== 'default');
     grid.innerHTML = colorThemes.map(t => `
-      <button class="accent-swatch${t.id === pendingAccentId ? ' selected' : ''}" style="background:${t.hex}; color:${t.text};" data-action="selectAccentSwatch('${t.id}')">
+      <button type="button" aria-pressed="${t.id === pendingAccentId}" class="accent-swatch${t.id === pendingAccentId ? ' selected' : ''}" style="background:${t.hex}; color:${t.text};" data-action="selectAccentSwatch('${t.id}')">
         <span class="accent-swatch-check"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="m5 12 4 4L19 6"/></svg></span>
         <span class="accent-swatch-label">${t.name}</span>
         <span class="accent-swatch-hex">${t.hex}</span>
@@ -1875,7 +1878,10 @@ if ('serviceWorker' in navigator) {
     `).join('');
 
     const defaultBtn = document.getElementById('accentDefaultBtn');
-    if (defaultBtn) defaultBtn.classList.toggle('selected', pendingAccentId === 'default');
+    if (defaultBtn) {
+      defaultBtn.classList.toggle('selected', pendingAccentId === 'default');
+      defaultBtn.setAttribute('aria-pressed', String(pendingAccentId === 'default'));
+    }
   }
 
   function selectAccentSwatch(id) {
@@ -1986,11 +1992,6 @@ if ('serviceWorker' in navigator) {
     '4': { start: '15:05', end: '16:50' },
     '5': { start: '17:00', end: '18:45' }
   };
-
-  function getTime(paraNum) {
-    const t = LESSON_TIMES[paraNum];
-    return t ? `${t.start}–${t.end}` : 'время неизвестно';
-  }
 
   function timeToMins(timeStr) {
     const [h, m] = timeStr.split(':').map(Number);
@@ -2667,7 +2668,7 @@ if ('serviceWorker' in navigator) {
               ${isActive ? '<span class="live-tag"><span class="live-dot pulse-live-tag"></span>сейчас</span>' : ''}
             </div>
             <div class="row-meta">${escapeHtml(item.teacher || '')}</div>
-            <div class="row-meta row-meta-room">${escapeHtml(formatRoomLabel(item))}</div>
+            <div class="row-meta row-meta-room">${escapeHtml(examMode ? item.room || 'Аудитория уточняется' : formatRoomLabel(item))}</div>
             ${progressBarHtml}
           </div>
         </div>
@@ -2703,10 +2704,10 @@ if ('serviceWorker' in navigator) {
     let itemsHtml = '';
     liveUmkdData.records.forEach((rec, index) => {
       itemsHtml += `
-        <div class="umkd-subject-row row-enter" style="animation-delay:${Math.min(index, 8) * 0.04}s;" data-action="selectUmkdSubject(${index})">
+        <button type="button" class="umkd-subject-row row-enter" style="animation-delay:${Math.min(index, 8) * 0.04}s;" data-action="selectUmkdSubject(${index})">
           <span>${escapeHtml(rec.subjectName)}</span>
           <svg aria-hidden="true" class="ui-icon action-icon umkd-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="m9 6 6 6-6 6"/></svg>
-        </div>
+        </button>
       `;
     });
 
@@ -2746,10 +2747,10 @@ if ('serviceWorker' in navigator) {
     const documentID = Number(rec.umkdID);
     if (Number.isSafeInteger(documentID) && documentID > 0) {
       bodyHtml = UMKD_FILE_TYPES.map(type => `
-        <div class="umkd-item" data-action="openUmkdFile(${type.id}, ${documentID})">
+        <button type="button" class="umkd-item" data-action="openUmkdFile(${type.id}, ${documentID})">
           <span>${type.label}</span>
           <span class="umkd-document-action"><span>PDF</span><svg aria-hidden="true" class="ui-icon action-icon umkd-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="m9 6 6 6-6 6"/></svg></span>
-        </div>
+        </button>
       `).join('');
     } else {
       bodyHtml = '<div class="empty-state compact">файл ещё не сформирован в Platonus</div>';
@@ -2769,8 +2770,7 @@ if ('serviceWorker' in navigator) {
   // страницу и не даёт нормально листать/зумить. Вместо этого сами грузим
   // PDF.js (только когда реально открыли документ) и рисуем каждую
   // страницу отдельной картинкой в обычный прокручиваемый список —
-  // работает одинаково надёжно везде, и обычный пинч-зум страницы
-  // (см. setViewportZoomable) зумит уже сам отрендеренный документ.
+  // Масштабирование страницы доступно и при просмотре документа.
   let pdfJsLoadPromise = null;
   function ensurePdfJsLoaded() {
     const ready = () => !!window.pdfjsLib?.GlobalWorkerOptions && typeof window.pdfjsLib.getDocument === 'function';
@@ -2806,17 +2806,6 @@ if ('serviceWorker' in navigator) {
     return pdfJsLoadPromise;
   }
 
-  // Пока открыт просмотрщик PDF, разрешаем обычный пинч-зум страницы (в
-  // остальном приложении зум специально выключен, чтобы не мешал тапам).
-  function setViewportZoomable(zoomable) {
-    const meta = document.querySelector('meta[name="viewport"]');
-    if (!meta) return;
-    const fit = document.documentElement.classList.contains('ios-native-viewport') ? 'auto' : 'cover';
-    meta.setAttribute('content', zoomable
-      ? `width=device-width, initial-scale=1.0, viewport-fit=${fit}`
-      : `width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=${fit}`);
-  }
-
   // ==================================================================
   // ============ «ПОДЕЛИТЬСЯ» / СОХРАНИТЬ PDF ============
   // ==================================================================
@@ -2824,7 +2813,15 @@ if ('serviceWorker' in navigator) {
   // Компьютер: диалог «Куда сохранить?» (showSaveFilePicker), а если
   // браузер его не умеет — обычное скачивание.
   let currentUmkdPdf = null; // { buffer, fileName } — последний открытый PDF
-  let currentUmkdRef = null; // { fileTypeID, umkdid } — для ссылки на скачивание через сервер
+  let umkdViewer = null;
+  function cancelUmkdViewer() {
+    const viewer = umkdViewer;
+    if (!viewer) return;
+    umkdViewer = null;
+    clearTimeout(viewer.timer);
+    viewer.controller.abort();
+    viewer.task?.destroy().catch(() => {});
+  }
 
   const SHARE_ICON = '<svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>';
   const DOWNLOAD_ICON = '<svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 11l4 4 4-4"/><path d="M5 21h14"/></svg>';
@@ -2881,6 +2878,10 @@ if ('serviceWorker' in navigator) {
     haptic('light');
     if (!platonusSession) return;
     const generation = authGeneration;
+    cancelUmkdViewer();
+    const viewer = {controller: new AbortController()};
+    umkdViewer = viewer;
+    const isCurrent = () => viewer === umkdViewer && generation === authGeneration;
 
     const overlay = document.getElementById('umkdFileOverlay');
     const frame = document.getElementById('umkdFileFrame');
@@ -2888,34 +2889,35 @@ if ('serviceWorker' in navigator) {
     frame.innerHTML = loadingHtml('Документ загружается');
     overlay.classList.add('active');
     lockBodyScroll();
-    setViewportZoomable(true);
 
     currentUmkdPdf = null;
-    currentUmkdRef = { fileTypeID, umkdid };
     shareBtn.style.display = 'none';
     shareBtn.innerHTML = isMobilePlatform() ? SHARE_ICON : DOWNLOAD_ICON;
 
     try {
-      await ensurePdfJsLoaded();
-      ensureAuthGeneration(generation);
-      const resp = await fetch(
+      viewer.timer = setTimeout(() => viewer.controller.abort(), 30000);
+      const file = fetch(
         `${API_BASE}/api/umkd-file?fileTypeID=${encodeURIComponent(fileTypeID)}&umkdid=${encodeURIComponent(umkdid)}`,
-        { credentials: 'same-origin' }
-      );
-      if (!resp.ok) throw new Error('bad_status_' + resp.status);
-      const arrayBuffer = await resp.arrayBuffer();
-      ensureAuthGeneration(generation);
+        { credentials: 'same-origin', signal: viewer.controller.signal }
+      ).then(resp => {
+        if (!resp.ok) throw new Error('bad_status_' + resp.status);
+        return resp.arrayBuffer();
+      });
+      const [arrayBuffer] = await Promise.all([file, ensurePdfJsLoaded()]);
+      clearTimeout(viewer.timer);
+      if (!isCurrent()) return;
 
       // pdf.js забирает буфер себе, поэтому для «Поделиться» храним копию
       currentUmkdPdf = { buffer: arrayBuffer.slice(0), fileName: buildUmkdFileName(fileTypeID) };
       shareBtn.style.display = 'flex';
 
-      const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false }).promise;
-      ensureAuthGeneration(generation);
+      viewer.task = window.pdfjsLib.getDocument({ data: arrayBuffer, isEvalSupported: false });
+      const pdf = await viewer.task.promise;
+      if (!isCurrent()) return;
       frame.innerHTML = '';
       for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
         const page = await pdf.getPage(pageNum);
-        ensureAuthGeneration(generation);
+        if (!isCurrent()) return;
         const viewport = page.getViewport({ scale: 1.6 });
         const canvas = document.createElement('canvas');
         canvas.className = 'umkd-pdf-page';
@@ -2923,10 +2925,15 @@ if ('serviceWorker' in navigator) {
         canvas.height = viewport.height;
         frame.appendChild(canvas);
         await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        if (!isCurrent()) return;
+        page.cleanup();
       }
     } catch (err) {
-      if (generation !== authGeneration) return;
+      if (!isCurrent()) return;
       frame.innerHTML = '<div class="umkd-file-status">Не удалось загрузить документ. Попробуйте ещё раз.</div>';
+    } finally {
+      // Rendered canvases and the download buffer no longer need the worker.
+      if (umkdViewer === viewer) cancelUmkdViewer();
     }
   }
 
@@ -2937,24 +2944,24 @@ if ('serviceWorker' in navigator) {
     overlay.classList.remove('active');
     frame.innerHTML = '';
     currentUmkdPdf = null;
-    currentUmkdRef = null;
+    cancelUmkdViewer();
     document.getElementById('umkdShareBtn').style.display = 'none';
     unlockBodyScroll();
-    setViewportZoomable(false);
   }
 
   let EXAMS_SCHEDULE = null;
-  let examsLoadFailed = false, examsUpdatedAt = 0, examsRequest = null;
+  let examsLoadFailed = false, examsUpdatedAt = 0, examsRetryAt = 0, examsRequest = null;
   function fetchExams(force = false) {
     if (navigator.onLine === false || offlineStudyMode) return Promise.resolve(EXAMS_SCHEDULE);
     const generation = authGeneration;
     if (examsRequest?.generation === generation) return examsRequest.work;
-    if (!force && examsUpdatedAt && Date.now() - examsUpdatedAt < 60000) return Promise.resolve(EXAMS_SCHEDULE);
+    if (!force && (Date.now() < examsRetryAt || (examsUpdatedAt && Date.now() - examsUpdatedAt < 60000))) return Promise.resolve(EXAMS_SCHEDULE);
     const work = platonusFetch('/api/exams').then(data => {
       if (!data || !Array.isArray(data.exams)) throw new Error('invalid_exams');
       if (generation !== authGeneration) return null;
       EXAMS_SCHEDULE = data.exams;
       examsLoadFailed = false;
+      examsRetryAt = 0;
       examsUpdatedAt = Date.now();
       saveCachedStudentData();
       if (currentSection === 'exams') renderExams(false);
@@ -2963,6 +2970,7 @@ if ('serviceWorker' in navigator) {
     }).catch(() => {
       if (generation === authGeneration) {
         examsLoadFailed = true;
+        examsRetryAt = Date.now() + 60000;
         if (currentSection === 'exams') renderExams(false);
         if (currentSection === 'schedule' && schedulePhase()?.kind === 'exams') renderSchedule(false);
       }
@@ -3109,7 +3117,6 @@ if ('serviceWorker' in navigator) {
     updateStatusBarAndLive();
     updateWeekStepperUI();
     selectDay(selectedDay, null, true);
-    setTimeout(loadWeather, 1000);
     initIndicatorsNoAnim();
     initTabIndicatorNoAnim();
 
@@ -3122,13 +3129,22 @@ if ('serviceWorker' in navigator) {
       document.fonts.addEventListener('loadingdone', alignIndicators);
     }
 
+    let lastLiveDate = timetableNow().date;
     const refreshLiveUI = () => {
       if (document.hidden || !platonusSession) return;
-      detectToday();
-      updateStatusBarAndLive();
-      if (currentSection === 'schedule' && browsedWeekInfo && dayHasClasses(selectedDay)) {
-        renderSchedule(false);
+      const now = timetableNow();
+      const newDay = lastLiveDate !== now.date;
+      if (newDay) {
+        detectToday(selectedDay === realTodayName && !userNavigatedWeek && examWeekOffset === 0);
+        lastLiveDate = now.date;
       }
+      const exams = schedulePhase()?.kind === 'exams';
+      const liveDay = exams
+        ? examWeekOffset === 0 && selectedDay === now.day && EXAMS_SCHEDULE?.some(exam => examSortKey(exam).slice(0,10) === now.date)
+        : selectedDay === now.day && browsedWeekInfo && dayHasClasses(selectedDay);
+      const repaint = currentSection === 'schedule' && (newDay || liveDay);
+      if (repaint) renderSchedule(false);
+      if (!exams || !repaint) updateStatusBarAndLive();
     };
     setInterval(refreshLiveUI, 15000);
     setInterval(refreshVisibleAcademicData, 15000);
@@ -3137,6 +3153,8 @@ if ('serviceWorker' in navigator) {
     window.dispatchEvent(new Event('univer-ready'));
     // Visible-only polling; browsers suspend this while the PWA is closed.
     let studyCheckBusy = false;
+    let lastSessionRefresh = 0;
+    let sessionGeneration = null;
     const checkStudyChanges = async () => {
       if (studyCheckBusy || document.hidden || !platonusSession || offlineStudyMode || navigator.onLine === false || liveLoadInFlight) return;
       const info = browsedWeekInfo;
@@ -3144,7 +3162,12 @@ if ('serviceWorker' in navigator) {
       studyCheckBusy = true;
       try {
         const phase = schedulePhase();
-        if (!info || (phase && (phase.kind === 'exams' || phase.term !== info.term || phase.studyYear !== info.studyYear || (!userNavigatedWeek && phase.week !== info.week)))) {
+        if (phase?.kind === 'exams' && sessionGeneration === authGeneration && Date.now() - lastSessionRefresh < 300000) {
+          // Exams refresh independently. Only the grade journal needs minute polling.
+          if (platonusStudent) await refreshGrades();
+        } else if (!info || (phase && (phase.kind === 'exams' || phase.term !== info.term || phase.studyYear !== info.studyYear || (!userNavigatedWeek && phase.week !== info.week)))) {
+          sessionGeneration = authGeneration;
+          lastSessionRefresh = phase?.kind === 'exams' ? Date.now() : 0;
           await loadLiveStudentData();
         } else await Promise.allSettled([fetchJournal(info.studyYear, info.term), refreshWeekInBackground(info.studyYear, info.term, info.week)]);
       }

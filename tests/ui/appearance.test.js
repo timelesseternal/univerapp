@@ -3,6 +3,18 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const source=readFileSync(new URL('../../assets/js/appearance.js',import.meta.url),'utf8');
+test('a deferred Telegram SDK applies the mini-app theme once the DOM is ready',()=>{
+  let ready;
+  const root={classList:{add(){}},style:{setProperty(){}},setAttribute(){},removeAttribute(){}};
+  const window={matchMedia:()=>({matches:false,addEventListener(){}})};
+  const document={documentElement:root,querySelector:()=>null,querySelectorAll:()=>[],
+    addEventListener(name,fn){if(name==='DOMContentLoaded')ready=fn;}};
+  vm.runInNewContext(source,{window,document,localStorage:{getItem:()=>null}});
+  assert.equal(root.style.colorScheme,'light');
+  window.Telegram={WebApp:{initData:'telegram',colorScheme:'dark'}};
+  ready();
+  assert.equal(root.style.colorScheme,'dark');
+});
 
 test('installed app paints its status area and theme metadata together when switching theme',()=>{
   const attributes=new Map(),variables=new Map(),classes=new Set();

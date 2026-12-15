@@ -41,6 +41,10 @@ export default async function handler(req,res){
     res.status(200).json({ok:true,...(renewed?{deviceSession:renewed}:{})});return;
   }
   if(req.method!=='GET'){res.setHeader('Allow','GET, POST, DELETE');res.status(405).json({error:'method_not_allowed'});return;}
-  if(!readWebSession(req)){res.status(401).json({error:'session_expired'});return;}
+  if(!readWebSession(req)){
+    // A public startup probe may legitimately have no session on first visit.
+    if(req.headers['x-session-probe']==='1'){res.status(204).end();return;}
+    res.status(401).json({error:'session_expired'});return;
+  }
   res.status(200).json({ok:true});
 }

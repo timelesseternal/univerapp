@@ -2,6 +2,41 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+// Only the disposable deployment copy is rewritten. Classic scripts share
+// globals, so keep top-level names and don't bundle or reorder the files.
+export function minifyAssets(root) {
+  // Release metadata tools also import this file without build dependencies.
+  const { transformSync } = createRequire(import.meta.url)('esbuild');
+  for (const loader of ['js', 'css']) {
+    const dir = resolve(root, 'assets', loader);
+    for (const file of readdirSync(dir, { withFileTypes: true })) {
+      if (!file.isFile() || !file.name.endsWith('.' + loader)) continue;
+      if (file.name === 'sw.js' || file.name === 'updates.js') continue;
+      const path = resolve(dir, file.name);
+      const { code, warnings } = transformSync(readFileSync(path, 'utf8'), {
+        sourcefile: file.name, loader, charset: 'utf8', legalComments: 'inline',
+        minifyWhitespace: true, minifyIdentifiers: loader === 'js'
+      });
+      for (const warning of warnings) console.warn(file.name, warning.text);
+      writeFileSync(path, code);
+    }
+  }
+  // One request in the same directory preserves both cascade order and
+  // relative font URLs. Only combine adjacent plain stylesheet links.
+  const index = resolve(root, 'index.html');
+  const html = readFileSync(index, 'utf8');
+  const links = [...html.matchAll(/<link rel="stylesheet" href="\.\/(assets\/css\/[\w.-]+\.css)">/g)];
+  if (links.length < 2) return;
+  const start = links[0].index, end = links.at(-1).index + links.at(-1)[0].length;
+  const group = html.slice(start, end);
+  if (group.replace(/\s/g, '') !== links.map(link => link[0]).join('').replace(/\s/g, '')) return;
+  const styles = links.map(link => readFileSync(resolve(root, link[1]), 'utf8'));
+  if (styles.some(css => /@(import|charset)\b/i.test(css))) return;
+  writeFileSync(resolve(root, 'assets/css/release.css'), styles.join('\n'));
+  writeFileSync(index, html.slice(0, start) + '<link rel="stylesheet" href="./assets/css/release.css">' + html.slice(end));
+}
 
 const versionTag = /<meta name="unilink-version" content="[^"]*">/g;
 const cacheName = /const CACHE_NAME = '[^']+';/g;
@@ -51,5 +86,7 @@ export function buildRelease(root) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  console.log(`uniq. release: ${buildRelease(resolve(fileURLToPath(new URL('../', import.meta.url))))}`);
+  const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
+  if (process.argv.includes('--minify')) minifyAssets(root);
+  console.log(`uniq. release: ${buildRelease(root)}`);
 }

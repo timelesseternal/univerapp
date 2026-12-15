@@ -41,6 +41,14 @@ test('missing and malformed query values produce 400 without an upstream request
   assert.equal(calls,0);
 });
 
+test('a long document name truncated inside a surrogate pair still downloads',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>({ok:true,status:200,arrayBuffer:async()=>Buffer.from('%PDF-1.7')}));
+  const res=response();
+  await pdf({headers:headers(),query:{fileTypeID:'131',umkdid:'7',name:'a'.repeat(149)+'📄.pdf'}},res);
+  assert.equal(res.code,200);
+  assert.match(res.headers['Content-Disposition'],/filename\*=UTF-8/);
+});
+
 test('a successful HTML response cannot masquerade as a PDF; genuine PDFs retain their bytes', async t => {
   for(const content of ['<!doctype html><title>Login</title>','%PDF-1.7\nexample']) {
     t.mock.method(globalThis,'fetch',async()=>({ok:true,status:200,arrayBuffer:async()=>Buffer.from(content)}));

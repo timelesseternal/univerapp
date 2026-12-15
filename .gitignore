@@ -4,6 +4,7 @@ node_modules/
 !.env.example
 .vercel/
 coverage/
+assets/css/release.css
 *.log
 .DS_Store
 Thumbs.db

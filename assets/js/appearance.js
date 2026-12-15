@@ -4,8 +4,7 @@
       const root = document.documentElement;
       root.classList.add('app-booting');
       const systemTheme = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-      const telegram = window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null;
-      const standalone = !telegram && (window.navigator?.standalone || window.matchMedia?.('(display-mode: standalone)').matches);
+      const standalone = !window.Telegram?.WebApp?.initData && (window.navigator?.standalone || window.matchMedia?.('(display-mode: standalone)').matches);
       if (standalone) root.classList.add('standalone-app');
       // Let iOS own the status/home-indicator regions. Overlay mode can shift
       // the whole web view upward while retaining the smaller viewport height.
@@ -24,6 +23,8 @@
       } catch (e) { /* Appearance still works when storage is unavailable. */ }
 
       function applyAppearance() {
+        // The SDK loads with defer, after the initial system theme is painted.
+        const telegram = window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null;
         const mode = preference || (telegram
           ? (telegram.colorScheme === 'dark' ? 'dark' : 'light')
           : (systemTheme && systemTheme.matches ? 'dark' : 'light'));
@@ -54,7 +55,7 @@
         preference = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
         try { localStorage.setItem(storageKey, preference); } catch (e) { /* Keep the in-memory choice. */ }
         applyAppearance();
-        if (typeof haptic === 'function') haptic('light');
+        window.haptic?.('light');
       };
       window.syncAppearanceFromSystem = () => { if (!preference) applyAppearance(); };
       if (systemTheme) {

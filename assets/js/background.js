@@ -11,7 +11,8 @@
   surface.appendChild(canvas);
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const connection = navigator.connection;
-  const frameInterval = navigator.hardwareConcurrency <= 4 ? 1000 / 24 : 1000 / 30;
+  const baseInterval = navigator.hardwareConcurrency <= 4 ? 1000 / 24 : 1000 / 30;
+  let frameInterval = baseInterval;
   let ready = false, suspended = false, frame = null, previous = null, time = 0;
   let palette, width = 1, height = 1, landscape = false;
   const specks = Array.from({ length: 160 }, (_, dot) => {
@@ -33,8 +34,11 @@
     const endpoint = luminance < target ? 255 : 0;
     const amount = Math.abs(target - luminance) / Math.max(1, Math.abs(endpoint - luminance));
     const lines = accent.map(value => Math.round(value + (endpoint - value) * amount)).join(', ');
-    palette = { rgb, base: style.getPropertyValue('--aurora-base').trim() || '#0b1115',
-      dark, lines };
+    const base = style.getPropertyValue('--aurora-base').trim() || '#0b1115';
+    if (palette?.rgb === rgb && palette.base === base && palette.dark === dark) return false;
+    const shades = Array.from({length: 1025}, (_, i) => `rgba(${lines}, ${i / 1024})`);
+    palette = { rgb, base, dark, shades };
+    return true;
   }
   function resize() {
     const viewportWidth = Math.max(1, window.innerWidth);
@@ -49,7 +53,7 @@
   function draw() {
     ctx.fillStyle = palette.base;
     ctx.fillRect(0, 0, width, height);
-    const rgba = alpha => `rgba(${palette.lines}, ${alpha})`;
+    const rgba = alpha => palette.shades[Math.round(alpha * 1024)];
     const glow = ctx.createRadialGradient(width * .6, height * .45, 0,
       width * .6, height * .45, Math.max(width, height) * .65);
     glow.addColorStop(0, `rgba(${palette.rgb}, ${palette.dark ? .045 : .055})`);
@@ -62,6 +66,9 @@
     // Reference: 720 × 1280, 23.98 fps. The crest travels about 0.12 screen
     // heights in 3.5 seconds. Repeat the wave in space, not the animation clock.
     const wavelength = .94;
+    // Distant copies contribute less than one alpha step. Evaluate each
+    // highlight and fold around its nearest periodic centre.
+    const nearest = d => d - Math.round(d / wavelength) * wavelength;
     const travel = (time * .034) % wavelength;
     const peak = (distance, spread) => Math.exp(-Math.pow(distance / spread, 2));
     const upperLight = .10 + .38 * Math.pow(Math.sin(time * .55), 2);
@@ -86,15 +93,11 @@
       const gradient = ctx.createLinearGradient(0, ribbonTop, 0, ribbonTop + ribbonHeight);
       for (let stop = 0; stop <= 100; stop++) {
         const v = stop / 100;
-        let light = .003;
-        for (let wave = -2; wave <= 2; wave++) {
-          const offset = ribbonTravel + wave * wavelength;
-          const crest = peak(v - bend - offset - .006, .025);
-          const reflection = peak(v - bend - offset - .060, .072);
-          const tail = peak(v - tailPosition - offset, .085);
-          light += (crest + reflection * .18) * variation
-            + tail * tailStrength;
-        }
+        const distance = v - ribbonTravel;
+        const crest = peak(nearest(distance - bend - .006), .025);
+        const reflection = peak(nearest(distance - bend - .060), .072);
+        const tail = peak(nearest(distance - tailPosition), .085);
+        let light = .003 + (crest + reflection * .18) * variation + tail * tailStrength;
         light += peak(v - upperPosition, .035) * upperStrength;
         gradient.addColorStop(v, rgba(Math.min(1, light) * (palette.dark ? .90 : .32)));
       }
@@ -103,12 +106,10 @@
       for (let step = 0; step <= 160; step++) {
         const v = step / 160;
         const fan = (u - .5) * .34 * Math.sin(Math.PI * v);
-        let fold = 0;
-        for (let wave = -2; wave <= 2; wave++) {
-          const offset = ribbonTravel + wave * wavelength;
-          fold += .055 * (Math.tanh((v - bend - offset) / .032)
-            - Math.tanh((v - release - offset) / .049));
-        }
+        const halfSpan = (release - bend) / 2;
+        const distance = nearest(v - ribbonTravel - bend - halfSpan);
+        let fold = .055 * (Math.tanh((distance + halfSpan) / .032)
+          - Math.tanh((distance - halfSpan) / .049));
         fold += .025 * (Math.tanh((v - .025) / .018)
           - Math.tanh((v - .11) / .045)) * upperFoldStrength;
         const ripple = .010 * Math.sin((v - ribbonTravel) * Math.PI * 6 / wavelength + u * 2);
@@ -153,7 +154,12 @@
     if (elapsed >= frameInterval) {
       time += Math.min(elapsed, 100) / 1000;
       previous = timestamp;
+      const start = window.performance?.now();
       draw();
+      if (start !== undefined) {
+        const cost = window.performance.now() - start;
+        frameInterval = Math.min(100, Math.max(baseInterval, frameInterval * .8 + cost * .6));
+      }
     }
     frame = window.requestAnimationFrame(tick);
   }
@@ -168,14 +174,16 @@
   surface.classList.add('canvas-ready');
   document.body.classList.add('has-animated-background');
   new MutationObserver(() => {
-    colors();
-    if (!document.hidden && !suspended) draw();
+    if (colors() && !document.hidden && !suspended) draw();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   document.addEventListener('visibilitychange', sync);
   window.addEventListener('resize', resize, { passive: true });
   window.addEventListener('pagehide', () => { suspended = true; sync(); });
-  window.addEventListener('pageshow', () => { suspended = false; colors(); resize(); sync(); });
+  window.addEventListener('pageshow', () => {
+    if (!suspended) return;
+    suspended = false; colors(); resize(); sync();
+  });
   if (motion.addEventListener) motion.addEventListener('change', sync);
   else if (motion.addListener) motion.addListener(sync);
   connection?.addEventListener?.('change', sync);

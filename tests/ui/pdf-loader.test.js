@@ -4,6 +4,34 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../../assets/js/app.js', import.meta.url), 'utf8');
+test('closing and reopening a PDF cancels the old request and releases the worker', async () => {
+  const frame = {}, share = {style:{}}, overlay = {classList:{add(){},remove(){}}};
+  const pending = [];
+  let destroyed = 0;
+  const ctx=vm.createContext({
+    AbortController, setTimeout, clearTimeout, platonusSession:true, authGeneration:1, API_BASE:'',
+    document:{getElementById:id=>({umkdFileFrame:frame,umkdFileOverlay:overlay,umkdShareBtn:share})[id]},
+    lockBodyScroll(){},unlockBodyScroll(){}, haptic(){}, loadingHtml:()=> 'Loading',
+    isMobilePlatform:()=>false,buildUmkdFileName:id=>String(id),ensurePdfJsLoaded:async()=>{},
+    fetch:(_,options)=>new Promise(resolve=>pending.push({resolve,signal:options.signal})),
+    window:{pdfjsLib:{getDocument:()=>({promise:Promise.resolve({numPages:0}),destroy:async()=>{destroyed++;}})}}
+  });
+  vm.runInContext(source.slice(source.indexOf('  let currentUmkdPdf'),source.indexOf('  function isMobilePlatform')),ctx);
+  vm.runInContext(source.slice(source.indexOf('  async function openUmkdFile'),source.indexOf('  let EXAMS_SCHEDULE')),ctx);
+  const first=ctx.openUmkdFile(1,1);
+  ctx.closeUmkdFile();
+  assert.ok(pending[0].signal.aborted);
+  const second=ctx.openUmkdFile(2,2);
+  pending[1].resolve({ok:true,arrayBuffer:async()=>new ArrayBuffer(1)});
+  await second;
+  pending[0].resolve({ok:false,status:502});
+  await first;
+  assert.equal(frame.innerHTML,'');
+  assert.equal(vm.runInContext('currentUmkdPdf.fileName',ctx),'2');
+  assert.equal(destroyed,1);
+  ctx.closeUmkdFile();
+  assert.equal(vm.runInContext('currentUmkdPdf',ctx),null);
+});
 test('CSP permits the PDF worker both as a Worker and as an imported script',()=>{
   const config=JSON.parse(fs.readFileSync(new URL('../../vercel.json',import.meta.url),'utf8'));
   const policy=config.headers.find(rule=>rule.source==='/(.*)').headers.find(header=>header.key==='Content-Security-Policy').value;
@@ -25,7 +53,7 @@ function setup() {
     createElement: () => ({ remove() { this.removed = true; } }),
     head: { appendChild(script) { scripts.push(script); } },
   } });
-  vm.runInContext(source.slice(source.indexOf('  let pdfJsLoadPromise'), source.indexOf('  function setViewportZoomable')), context);
+  vm.runInContext(source.slice(source.indexOf('  let pdfJsLoadPromise'), source.indexOf('  let currentUmkdPdf')), context);
   return { scripts, window, timers, load: () => context.ensurePdfJsLoaded() };
 }
 

@@ -1,5 +1,5 @@
 {
-  "buildCommand": "node scripts/prepare-speed-insights.mjs && node scripts/build-release.mjs",
+  "buildCommand": "node scripts/prepare-speed-insights.mjs && node scripts/build-release.mjs --minify",
   "outputDirectory": ".",
   "regions": [
     "fra1"

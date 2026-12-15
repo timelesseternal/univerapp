@@ -10,7 +10,7 @@ function setup(tg, navigator = {}) {
     File: class { constructor(parts, name) { this.name = name; } },
     location: { origin: 'https://example.test' }, API_BASE: '', platonusSession: 'test',
     currentUmkdPdf: { buffer: new ArrayBuffer(8), fileName: 'Предмет.pdf' },
-    currentUmkdRef: { fileTypeID: 131, umkdid: 7 }, haptic() {},
+    haptic() {},
     downloadBlob: (blob, name) => downloads.push({ blob, name }) });
   vm.runInContext(source.slice(source.indexOf('  function isMobilePlatform'), source.indexOf('  function buildUmkdFileName')), context);
   vm.runInContext(source.slice(source.indexOf('  async function shareUmkdFile'), source.indexOf('  async function openUmkdFile')), context);

@@ -5,6 +5,17 @@ import vm from 'node:vm';
 import {installLoading} from '../helpers/loading.js';
 
 const app = fs.readFileSync(new URL('../../assets/js/app.js', import.meta.url), 'utf8');
+test('empty session probe still attempts the saved device login',async()=>{
+  const env=setup();
+  let restored=false;
+  env.ctx.fetch=async(_,options)=>{
+    assert.equal(options.headers['X-Session-Probe'],'1');
+    return {ok:true,status:204};
+  };
+  env.ctx.window.unilinkDeviceSession={restore:async()=>{restored=true;return true;}};
+  assert.equal(await env.ctx.silentRelogin(),true);
+  assert.ok(restored);
+});
 function setup() {
   const elements = new Map(), timers = new Map(), removed = [], written = [];
   let timerID = 0, loads = 0;

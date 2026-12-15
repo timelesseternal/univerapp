@@ -16,7 +16,8 @@
     "verify": "npm run check && npm test"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.8"
+    "@electric-sql/pglite": "^0.5.8",
+    "esbuild": "0.28.2"
   },
   "dependencies": {
     "@vercel/functions": "^3.9.11",

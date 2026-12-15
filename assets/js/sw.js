@@ -36,6 +36,12 @@ SHELL_PATHS.add('/assets/css/interface.css');
 SHELL_PATHS.add('/assets/css/layout.css');
 SHELL_PATHS.add('/assets/js/schedule-dates.js');
 
+// The release bundles styles in HTML order. Keep individual files for dev.
+if (SHELL_INTEGRITY['/assets/css/release.css']) {
+  for (const path of SHELL_PATHS) if (path.endsWith('.css')) SHELL_PATHS.delete(path);
+  SHELL_PATHS.add('/assets/css/release.css');
+}
+
 function fetchShell(request, options) {
   const path = typeof request === 'string' ? request : new URL(request.url).pathname;
   return fetch(request, { ...options, ...(SHELL_INTEGRITY[path] ? { integrity: SHELL_INTEGRITY[path] } : {}) });

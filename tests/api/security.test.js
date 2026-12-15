@@ -34,6 +34,15 @@ test('session encryption authenticates every field and expires; legacy forged bu
   assert.equal(readWebSession({headers:{cookie:'unilink_session='+a,'sec-fetch-site':'cross-site'}}),null);
   assert.throws(()=>sealSession({...session,token:'bad\r\nHeader: yes'}));
 });
+test('explicit guest startup probe returns no content and other GET requests still require a session',async()=>{
+  const headers={host:'app.test',origin:'https://app.test','x-forwarded-proto':'https'};
+  const guest=response();guest.end=()=>{};
+  await handler({method:'GET',headers:{...headers,'x-session-probe':'1'}},guest);
+  assert.equal(guest.code,204);assert.equal(guest.body,undefined);
+  assert.equal(guest.headers['Set-Cookie'],undefined);
+  const other=response();await handler({method:'GET',headers},other);
+  assert.equal(other.code,401);
+});
 test('session endpoints expose only status, prevent cross-site writes and clear the HttpOnly cookie',async()=>{
   const headers={cookie:'unilink_session='+sealSession(session),host:'app.test',origin:'https://app.test','x-forwarded-proto':'https'};
   const res=response();await handler({method:'GET',headers},res);

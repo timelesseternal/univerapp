@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const app=readFileSync(new URL('../../assets/js/app.js',import.meta.url),'utf8');
 function setup(reduced=false) {
   const transitions=[];
-  const element={innerHTML:'',classList:{remove(){}},animate(frames,options){
+  const element={innerHTML:'',classList:{remove(){}},animate(){
     const transition={cancelled:false,cancel(){this.cancelled=true;}};
     transitions.push(transition);return transition;
   }};

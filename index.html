@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>uniq.</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>uniq. — расписание и оценки Platonus</title>
   <meta name="unilink-version" content="development">
   <meta name="description" content="Расписание пар, экзаменов и материалов УМКД">
   <meta name="color-scheme" content="light dark">
@@ -18,10 +18,9 @@
   <link rel="manifest" href="./manifest.webmanifest">
 
   <link rel="preload" href="./assets/fonts/manrope/cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="./assets/fonts/manrope/cyrillic-ext.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./assets/fonts/manrope/latin.woff2" as="font" type="font/woff2" crossorigin>
 
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
 
   <script src="./assets/js/appearance.js"></script>
 
@@ -55,7 +54,7 @@
       <svg class="ui-icon appearance-moon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="M20.9 13.1A9 9 0 0 1 10.9 3.1a9 9 0 1 0 10 10Z"/></svg>
       <svg class="ui-icon appearance-sun" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
     </button>
-    <div class="login-title">uniq<span class="brand-dot">.</span></div>
+    <div class="login-title" role="heading" aria-level="1">uniq<span class="brand-dot">.</span></div>
     <div class="login-subtitle">Твоя учёба в одном месте.<br>Войди через Platonus, чтобы открыть расписание, оценки и профиль.</div>
 
     <div id="loginRestoreStatus" role="status" aria-live="polite">
@@ -80,7 +79,7 @@
       <span class="login-remember-switch" aria-hidden="true"></span>
     </label>
     <button class="login-submit" id="loginSubmitBtn" data-action="submitLogin()">Войти</button>
-    <div class="login-error" id="loginError"></div>
+    <div class="login-error" id="loginError" role="alert"></div>
     </div>
   </div>
 </div>
@@ -91,6 +90,7 @@
     <input
       type="text"
       id="citySearchInput"
+      aria-label="Поиск города"
       class="modal-select"
       placeholder="Введите или выберите город…"
       autocomplete="off"
@@ -133,7 +133,7 @@
   <div class="modal-buttons"><button type="button" class="modal-btn cancel" autofocus data-action="closeLogoutConfirmation()">Отмена</button><button type="button" class="modal-btn save" data-action="closeLogoutConfirmation(true)">Выйти</button></div>
 </dialog>
 
-<div class="app-shell">
+<div class="app-shell" role="main">
 <div class="app-wrapper">
   <div id="studyStatus" class="study-status" role="status" hidden></div>
   <div class="container">

@@ -43,7 +43,12 @@ for (const path of [resolve(root, 'README.md'), ...files.filter(path => extname(
   for (const match of readFileSync(path, 'utf8').matchAll(/\]\(([^\s)]+)\)/g)) verify(match[1], path);
 }
 const workerPath = resolve(root, 'assets/js/sw.js');
-for (const match of readFileSync(workerPath, 'utf8').matchAll(/['"](\/assets\/[^'"]+)['"]/g)) verify(match[1], workerPath);
+for (const match of readFileSync(workerPath, 'utf8').matchAll(/['"](\/assets\/[^'"]+)['"]/g)) {
+  // Only a built checkout has the bundle. release-build.test.js checks the
+  // generated file, its exact CSS order and its hash in the worker cache.
+  if (match[1] === '/assets/css/release.css' && !html.includes(match[1])) continue;
+  verify(match[1], workerPath);
+}
 const manifestPath = resolve(root, 'manifest.webmanifest');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 for (const icon of manifest.icons || []) verify(icon.src, manifestPath);

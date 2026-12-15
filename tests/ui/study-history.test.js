@@ -40,6 +40,18 @@ test('offline copies retain empty exams, isolate accounts and are removed on del
   s.api.bind({studentID:7},'test');assert.equal(s.api.read().examsAt,2000);
   s.api.reset(true);s.api.bind({studentID:7},'test');assert.equal(s.api.read(),null);
 });
+test('a delayed snapshot cannot replace another account and unchanged grades avoid storage writes',()=>{
+  let writes=0;
+  class Counter extends Map {set(k,v){writes++;return super.set(k,v);}}
+  const s=setup(new Counter());
+  s.api.grades('2026/1',grade('80'));s.api.grades('2026/1',grade('80'));
+  assert.equal(writes,1);
+  s.api.bind({studentID:8},'test');
+  s.api.save({student:{studentID:7},scheduleEntry:entry()});
+  s.api.save({student:{},scheduleEntry:entry()});
+  assert.equal(s.api.read(),null);
+  assert.equal(writes,1);
+});
 test('offline state never records changes or overwrites saved snapshots; blocked storage stays usable',()=>{
   const s=setup();s.api.grades('2026/1',grade('80'));s.api.offline(true);s.api.grades('2026/1',grade('85'));
   assert.equal(s.state().events.length,0);

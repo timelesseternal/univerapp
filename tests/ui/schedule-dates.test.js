@@ -46,6 +46,25 @@ test('spring restart requests the dated week when the initial route fails or ret
   }
   assert.deepEqual(paths,Array(2).fill('/api/schedule?studentID=7&year=2026&term=2&week=1'));
 });
+test('calendar starts in parallel and a matching selected week overrides stale defaults without a second request',async()=>{
+  let resolve, calls = 0;
+  const initial = new Promise(done => { resolve = done; });
+  const ctx = vm.createContext({platonusStudent:{studentID:7}, ensureAuthGeneration(){},
+    platonusFetch:()=>assert.fail('duplicate schedule request'), window:{
+      univerAcademic:{loadCalendar:async()=>{calls++;return null;}},
+      unilinkScheduleDates:{phase:()=>({kind:'lessons',studyYear:2026,term:2,week:1})}
+    }});
+  const app=readFileSync(new URL('../../assets/js/app.js',import.meta.url),'utf8');
+  vm.runInContext(app.slice(app.indexOf('  function schedulePhase('),app.indexOf('  async function loadLiveStudentData(')),ctx);
+  const pending = ctx.currentTimetable(initial, null, 1);
+  assert.equal(calls, 1);
+  resolve({selectedStudyYear:2026,selectedTerm:2,selectedWeek:1,defaultSelectedTerm:1,defaultSelectedWeek:15,
+    startSemesterPeriod:'2027-01-25',finishSemesterPeriod:'2027-05-08'});
+  const result = await pending;
+  assert.equal(result.defaultSelectedTerm,2);
+  assert.equal(result.defaultSelectedWeek,1);
+  assert.equal(calls,1);
+});
 test('late calendar results cannot paint the previous week and calendars are isolated by student',async()=>{
   const {api,nodes}=setup();let resolve,calls=0;
   const calendar=()=>{calls++;return new Promise(done=>{resolve=done;});};

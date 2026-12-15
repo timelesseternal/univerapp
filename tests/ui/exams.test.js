@@ -30,6 +30,13 @@ test('exams sort by calendar dates, escape server text and preserve saved cards 
   assert.doesNotMatch(ui.element.innerHTML,/<img|<script/);assert.match(ui.element.innerHTML,/&lt;script&gt;/);
   fail=true;await ui.ctx.fetchExams(true);assert.match(ui.element.innerHTML,/Не удалось обновить/);assert.match(ui.element.innerHTML,/Второй/);
 });
+test('failed exam polling backs off while a manual retry is immediate',async()=>{
+  let calls=0;
+  const ui=setup(async()=>{calls++;throw Error('offline');});
+  await ui.ctx.fetchExams();await ui.ctx.fetchExams();
+  assert.equal(calls,1);
+  await ui.ctx.fetchExams(true);assert.equal(calls,2);
+});
 test('late exam responses from a previous account are discarded',async()=>{
   let finish;const ui=setup(()=>new Promise(resolve=>{finish=resolve;}));
   const work=ui.ctx.fetchExams();ui.ctx.authGeneration++;

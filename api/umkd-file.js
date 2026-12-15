@@ -47,10 +47,9 @@ export default async function handler(req, res) {
     const rawName = String(req.query.name || 'umkd.pdf');
     const safeName = rawName.replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 150) || 'umkd.pdf';
     // Кириллицу в имени файла кодируем по RFC 5987
-    const encodedName = encodeURIComponent(safeName);
+    const encodedName = encodeURIComponent(safeName.toWellFormed());
 
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
     res.setHeader(
       'Content-Disposition',
       `${asDownload ? 'attachment' : 'inline'}; filename="umkd.pdf"; filename*=UTF-8''${encodedName}`

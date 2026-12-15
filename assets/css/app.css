@@ -1,3 +1,13 @@
+.city-list-item, .umkd-subject-row, .umkd-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.city-list-item { display: block; }
+
 :root {
       --paper: #F2F2F7;
       --paper-2: #FFFFFF;
